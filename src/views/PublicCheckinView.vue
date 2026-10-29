@@ -21,374 +21,354 @@
       <div class="accounts-table-wrap">
         <table class="accounts-table">
           <colgroup>
-            <col class="col-site">
-            <col class="col-balance">
-            <col class="col-switch">
-            <col class="col-status">
-            <col class="col-announcement">
-            <col class="col-actions">
-          </colgroup>
-          <thead>
-            <tr>
-              <th>账号</th>
-              <th>余额</th>
-              <th>自动签到</th>
-              <th>状态</th>
-              <th>公告</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="initialTableLoading">
-              <td colspan="6">
-                <div class="table-empty">加载中...</div>
+            <col class="col-account" />
+            <col class="col-asset" />
+            <col class="col-switch" />
+            <col class="col-status" />
+            <col class="col-notice" />
+            <col class="col-actions" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>账号信息</th>
+            <th>额度 / 资产</th>
+            <th>自动签到</th>
+            <th>运行状态</th>
+            <th>公告 / 链接</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="initialTableLoading">
+            <td colspan="6">
+              <div class="table-empty">加载中...</div>
+            </td>
+          </tr>
+          <tr v-else-if="!accountRows.length">
+            <td colspan="6">
+              <div class="table-empty">暂无账号</div>
+            </td>
+          </tr>
+          <template v-for="row in pagedAccountRows" v-else :key="row.key">
+            <tr v-if="row.kind === 'pokemon'">
+              <td>
+                <div class="account-cell">
+                  <span class="row-avatar is-pokemon">PK</span>
+                  <span class="account-info">
+                    <span class="account-name">宝可梦套餐</span>
+                    <span class="account-sub">会员续费入口</span>
+                  </span>
+                </div>
+              </td>
+              <td><span class="cell-empty">—</span></td>
+              <td><span class="cell-empty">—</span></td>
+              <td><span class="cell-empty">—</span></td>
+              <td><span class="cell-empty">—</span></td>
+              <td>
+                <div class="action-group">
+                  <n-button class="row-btn" size="small" @click="openPokemonModal">续费</n-button>
+                </div>
               </td>
             </tr>
-            <tr v-else-if="!accountRows.length">
-              <td colspan="6">
-                <div class="table-empty">暂无账号</div>
-              </td>
-            </tr>
-            <template v-for="row in pagedAccountRows" v-else :key="row.key">
-              <tr v-if="row.kind === 'pokemon'" class="pokemon-summary-row">
-                <td>
-                  <div class="pokemon-summary-name">
-                    <span class="pokemon-summary-mark">PK</span>
-                    <strong>宝可梦套餐</strong>
-                  </div>
-                </td>
-                <td class="placeholder-cell">-</td>
-                <td class="placeholder-cell">-</td>
-                <td class="placeholder-cell">-</td>
-                <td class="placeholder-cell">-</td>
-                <td>
-                  <div class="account-actions">
-                    <n-button class="row-btn pokemon-renew-btn" type="primary" size="small" @click="openPokemonModal">
-                      续费
-                    </n-button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-else-if="row.kind === 'glados'" class="glados-summary-row">
-                <td>
-                  <div class="account-site-cell">
-                    <span class="glados-summary-mark">GL</span>
+
+            <tr v-else-if="row.kind === 'glados'">
+              <td>
+                <div class="account-cell">
+                  <span class="row-avatar is-glados">GL</span>
+                  <span class="account-info">
                     <a
-                      class="account-site-link"
+                      class="account-name account-name--link"
                       href="https://glados.cloud"
                       target="_blank"
                       rel="noopener noreferrer"
                       title="https://glados.cloud"
-                    >
-                      {{ row.account.label }}
-                    </a>
-                  </div>
-                </td>
-                <td>
-                  <div class="account-balance-cell">
-                    <div class="account-balance-cell__points-line">
-                      <strong v-if="row.account.points != null" class="glados-points">
-                        {{ row.account.points }} 积分
-                      </strong>
-                      <strong v-else class="glados-points muted">-</strong>
-                      <span
-                        v-if="row.account.todayRewardPoints != null && row.account.todayRewardPoints > 0"
-                        class="account-balance-cell__daily is-reward"
-                        title="今日签到获得"
-                      >
-                        +{{ row.account.todayRewardPoints }}
-                      </span>
-                    </div>
-                    <span class="account-balance-cell__daily glados-leftdays" :title="gladosExpiryTitle(row.account)">
-                      {{ gladosLeftDaysText(row.account) }}
-                    </span>
-                    <span class="glados-traffic" title="本月已用流量 / 套餐额度">
-                      {{ gladosTrafficText(row.account) }}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <span
-                    class="auto-checkin-badge"
-                    :class="row.account.checkinEnabled ? 'is-on' : 'is-off'"
-                    title="如需修改自动签到，请进入编辑账号"
-                  >
-                    {{ row.account.checkinEnabled ? '开启' : '关闭' }}
+                    >{{ row.account.label }}</a>
+                    <span class="account-sub" :title="gladosExpiryTitle(row.account)">{{ gladosLeftDaysText(row.account) }}</span>
                   </span>
-                </td>
-                <td>
-                  <div class="account-status-cell">
-                    <n-tag :type="healthTagType(gladosHealthState(row.account))" size="small" :bordered="false">
-                      {{ gladosHealthLabel(row.account) }}
-                    </n-tag>
+                </div>
+              </td>
+              <td>
+                <div class="asset-cell">
+                  <span class="asset-main">
+                    <strong>{{ row.account.points != null ? row.account.points : '—' }}</strong>
+                    <span class="asset-unit">积分</span>
                     <span
-                      :class="row.account.status === 'error' ? 'error-small' : 'muted-small'"
-                      :title="gladosHealthMessage(row.account)"
-                    >
-                      {{ gladosHealthMessage(row.account) }}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <div v-if="row.account.subscriptionUrl" class="glados-subscription-cell">
-                    <span class="glados-subscription-url" :title="row.account.subscriptionUrl">
-                      {{ row.account.subscriptionUrl }}
-                    </span>
-                    <button
-                      type="button"
-                      class="table-icon-button"
-                      title="复制订阅链接"
-                      aria-label="复制订阅链接"
-                      @click="copyGladosSubscription(row.account)"
-                    >
-                      <CopyGlyph />
-                    </button>
-                  </div>
-                  <span v-else class="placeholder-cell">-</span>
-                </td>
-                <td>
-                  <div class="account-actions">
-                    <n-button
-                      class="row-btn row-btn-blue"
-                      :class="{ 'is-loading-pretty': gladosBusyIs(row.account, 'test') }"
-                      size="small"
-                      :loading="gladosBusyIs(row.account, 'test')"
-                      :disabled="gladosBusyIs(row.account, 'any')"
-                      @click="testGladosRow(row.account)"
-                    >
-                      <span class="row-btn-label">检测</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-green"
-                      :class="{ 'is-loading-pretty': gladosBusyIs(row.account, 'checkin') }"
-                      size="small"
-                      :loading="gladosBusyIs(row.account, 'checkin')"
-                      :disabled="gladosBusyIs(row.account, 'any')"
-                      @click="runGladosAccountCheckin(row.account)"
-                    >
-                      <span class="row-btn-label">签到</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-gray"
-                      :class="{ 'is-loading-pretty': gladosBusyIs(row.account, 'balance') }"
-                      size="small"
-                      :loading="gladosBusyIs(row.account, 'balance')"
-                      :disabled="gladosBusyIs(row.account, 'any')"
-                      @click="refreshGladosAccountBalance(row.account)"
-                    >
-                      <span class="row-btn-label">余额</span>
-                    </n-button>
-                    <n-button class="row-btn row-btn-gray" size="small" @click="openEditGladosModal(row.account)">编辑</n-button>
-                    <n-button class="row-btn row-btn-red" size="small" @click="confirmDeleteGlados(row.account)">删除</n-button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-else-if="row.kind === 'dian115'" class="glados-summary-row dian115-summary-row">
-                <td>
-                  <div class="account-site-cell">
-                    <span class="glados-summary-mark dian115-summary-mark">D1</span>
+                      v-if="row.account.todayRewardPoints != null && row.account.todayRewardPoints > 0"
+                      class="asset-delta is-up"
+                      title="今日签到获得"
+                    >+{{ row.account.todayRewardPoints }}</span>
+                  </span>
+                  <span class="asset-sub" title="本月已用流量 / 套餐额度">{{ gladosTrafficText(row.account) }}</span>
+                </div>
+              </td>
+              <td>
+                <span
+                  class="status-badge"
+                  :class="row.account.checkinEnabled ? 'is-success' : 'is-muted'"
+                  title="如需修改自动签到，请进入编辑账号"
+                >
+                  <span class="dot"></span>{{ row.account.checkinEnabled ? '开启' : '关闭' }}
+                </span>
+              </td>
+              <td>
+                <div class="status-cell">
+                  <span class="status-badge" :class="healthBadgeClass(gladosHealthState(row.account))">
+                    <span class="dot"></span>{{ gladosHealthLabel(row.account) }}
+                  </span>
+                  <span
+                    v-if="row.account.status === 'error' && gladosHealthMessage(row.account) !== '-'"
+                    class="tip-icon"
+                    :title="gladosHealthMessage(row.account)"
+                    aria-hidden="true"
+                  >!</span>
+                </div>
+              </td>
+              <td>
+                <button
+                  v-if="row.account.subscriptionUrl"
+                  type="button"
+                  class="link-copy-btn"
+                  :title="row.account.subscriptionUrl"
+                  @click="copyGladosSubscription(row.account)"
+                >
+                  <LinkGlyph />
+                  <span>复制链接</span>
+                </button>
+                <span v-else class="cell-empty">—</span>
+              </td>
+              <td>
+                <div class="action-group">
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': gladosBusyIs(row.account, 'test') }"
+                    size="small"
+                    :loading="gladosBusyIs(row.account, 'test')"
+                    :disabled="gladosBusyIs(row.account, 'any')"
+                    @click="testGladosRow(row.account)"
+                  >
+                    <span class="row-btn-label">检测</span>
+                  </n-button>
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': gladosBusyIs(row.account, 'checkin') }"
+                    size="small"
+                    :loading="gladosBusyIs(row.account, 'checkin')"
+                    :disabled="gladosBusyIs(row.account, 'any')"
+                    @click="runGladosAccountCheckin(row.account)"
+                  >
+                    <span class="row-btn-label">签到</span>
+                  </n-button>
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': gladosBusyIs(row.account, 'balance') }"
+                    size="small"
+                    :loading="gladosBusyIs(row.account, 'balance')"
+                    :disabled="gladosBusyIs(row.account, 'any')"
+                    @click="refreshGladosAccountBalance(row.account)"
+                  >
+                    <span class="row-btn-label">余额</span>
+                  </n-button>
+                  <n-button class="row-btn" size="small" :disabled="gladosBusyIs(row.account, 'any')" @click="openEditGladosModal(row.account)">编辑</n-button>
+                  <n-button class="row-btn is-danger" size="small" :disabled="gladosBusyIs(row.account, 'any')" @click="confirmDeleteGlados(row.account)">删除</n-button>
+                </div>
+              </td>
+            </tr>
+
+            <tr v-else-if="row.kind === 'dian115'">
+              <td>
+                <div class="account-cell">
+                  <span class="row-avatar is-dian115">D1</span>
+                  <span class="account-info">
                     <a
-                      class="account-site-link"
+                      class="account-name account-name--link"
                       href="https://m.dian115.com"
                       target="_blank"
                       rel="noopener noreferrer"
                       title="https://m.dian115.com"
-                    >
-                      {{ row.account.label }}
-                    </a>
-                  </div>
-                </td>
-                <td>
-                  <div class="account-balance-cell">
-                    <div class="account-balance-cell__points-line">
-                      <strong v-if="row.account.points != null" class="glados-points">
-                        {{ row.account.points }} 积分
-                      </strong>
-                      <strong v-else class="glados-points muted">-</strong>
-                      <span
-                        v-if="row.account.todayRewardPoints != null && row.account.todayRewardPoints > 0"
-                        class="account-balance-cell__daily is-reward"
-                        title="今日签到获得"
-                      >
-                        +{{ row.account.todayRewardPoints }}
-                      </span>
-                    </div>
-                    <span class="account-balance-cell__daily dian115-mode" :class="{ 'is-lucky': row.account.checkinMode === 'lucky' }" title="签到模式">
+                    >{{ row.account.label }}</a>
+                    <span class="account-sub" :title="dian115HealthMessage(row.account)">
                       {{ row.account.checkinMode === 'lucky' ? '运气签到' : '普通签到' }}
                     </span>
-                  </div>
-                </td>
-                <td>
-                  <span
-                    class="auto-checkin-badge"
-                    :class="row.account.checkinEnabled ? 'is-on' : 'is-off'"
-                    title="如需修改自动签到，请进入编辑账号"
-                  >
-                    {{ row.account.checkinEnabled ? '开启' : '关闭' }}
                   </span>
-                </td>
-                <td>
-                  <div class="account-status-cell">
-                    <n-tag :type="healthTagType(dian115HealthState(row.account))" size="small" :bordered="false">
-                      {{ dian115HealthLabel(row.account) }}
-                    </n-tag>
+                </div>
+              </td>
+              <td>
+                <div class="asset-cell">
+                  <span class="asset-main">
+                    <strong>{{ row.account.points != null ? row.account.points : '—' }}</strong>
+                    <span class="asset-unit">积分</span>
                     <span
-                      :class="row.account.status === 'error' ? 'error-small' : 'muted-small'"
-                      :title="dian115HealthMessage(row.account)"
-                    >
-                      {{ dian115HealthMessage(row.account) }}
-                    </span>
-                  </div>
-                </td>
-                <td class="placeholder-cell">-</td>
-                <td>
-                  <div class="account-actions">
-                    <n-button
-                      class="row-btn row-btn-blue"
-                      :class="{ 'is-loading-pretty': dian115BusyIs(row.account, 'test') }"
-                      size="small"
-                      :loading="dian115BusyIs(row.account, 'test')"
-                      :disabled="dian115BusyIs(row.account, 'any')"
-                      @click="testDian115Row(row.account)"
-                    >
-                      <span class="row-btn-label">检测</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-green"
-                      :class="{ 'is-loading-pretty': dian115BusyIs(row.account, 'checkin') }"
-                      size="small"
-                      :loading="dian115BusyIs(row.account, 'checkin')"
-                      :disabled="dian115BusyIs(row.account, 'any')"
-                      @click="runDian115AccountCheckin(row.account)"
-                    >
-                      <span class="row-btn-label">签到</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-gray"
-                      :class="{ 'is-loading-pretty': dian115BusyIs(row.account, 'balance') }"
-                      size="small"
-                      :loading="dian115BusyIs(row.account, 'balance')"
-                      :disabled="dian115BusyIs(row.account, 'any')"
-                      @click="refreshDian115AccountBalance(row.account)"
-                    >
-                      <span class="row-btn-label">余额</span>
-                    </n-button>
-                    <n-button class="row-btn row-btn-gray" size="small" @click="openEditDian115Modal(row.account)">编辑</n-button>
-                    <n-button class="row-btn row-btn-red" size="small" @click="confirmDeleteDian115(row.account)">删除</n-button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-else>
-                <td>
-                  <a
-                    class="account-site-link"
-                    :href="row.account.site.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    :title="row.account.site.url"
+                      v-if="row.account.todayRewardPoints != null && row.account.todayRewardPoints > 0"
+                      class="asset-delta is-up"
+                      title="今日签到获得"
+                    >+{{ row.account.todayRewardPoints }}</span>
+                  </span>
+                </div>
+              </td>
+              <td>
+                <span
+                  class="status-badge"
+                  :class="row.account.checkinEnabled ? 'is-success' : 'is-muted'"
+                  title="如需修改自动签到，请进入编辑账号"
+                >
+                  <span class="dot"></span>{{ row.account.checkinEnabled ? '开启' : '关闭' }}
+                </span>
+              </td>
+              <td>
+                <div class="status-cell">
+                  <span class="status-badge" :class="healthBadgeClass(dian115HealthState(row.account))">
+                    <span class="dot"></span>{{ dian115HealthLabel(row.account) }}
+                  </span>
+                  <span
+                    v-if="row.account.status === 'error' && dian115HealthMessage(row.account) !== '-'"
+                    class="tip-icon"
+                    :title="dian115HealthMessage(row.account)"
+                    aria-hidden="true"
+                  >!</span>
+                </div>
+              </td>
+              <td><span class="cell-empty">—</span></td>
+              <td>
+                <div class="action-group">
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': dian115BusyIs(row.account, 'test') }"
+                    size="small"
+                    :loading="dian115BusyIs(row.account, 'test')"
+                    :disabled="dian115BusyIs(row.account, 'any')"
+                    @click="testDian115Row(row.account)"
                   >
-                    {{ row.account.site.name }}
-                  </a>
-                </td>
-                <td>
-                  <div class="account-balance-cell">
+                    <span class="row-btn-label">检测</span>
+                  </n-button>
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': dian115BusyIs(row.account, 'checkin') }"
+                    size="small"
+                    :loading="dian115BusyIs(row.account, 'checkin')"
+                    :disabled="dian115BusyIs(row.account, 'any')"
+                    @click="runDian115AccountCheckin(row.account)"
+                  >
+                    <span class="row-btn-label">签到</span>
+                  </n-button>
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': dian115BusyIs(row.account, 'balance') }"
+                    size="small"
+                    :loading="dian115BusyIs(row.account, 'balance')"
+                    :disabled="dian115BusyIs(row.account, 'any')"
+                    @click="refreshDian115AccountBalance(row.account)"
+                  >
+                    <span class="row-btn-label">余额</span>
+                  </n-button>
+                  <n-button class="row-btn" size="small" :disabled="dian115BusyIs(row.account, 'any')" @click="openEditDian115Modal(row.account)">编辑</n-button>
+                  <n-button class="row-btn is-danger" size="small" :disabled="dian115BusyIs(row.account, 'any')" @click="confirmDeleteDian115(row.account)">删除</n-button>
+                </div>
+              </td>
+            </tr>
+
+            <tr v-else>
+              <td>
+                <div class="account-cell">
+                  <span class="row-avatar">{{ accountAvatarText(row.account.site.name) }}</span>
+                  <span class="account-info">
+                    <a
+                      class="account-name account-name--link"
+                      :href="row.account.site.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :title="row.account.site.url"
+                    >{{ row.account.site.name }}</a>
+                    <span class="account-sub" :title="row.account.site.url">{{ siteHostLabel(row.account.site.url) }}</span>
+                  </span>
+                </div>
+              </td>
+              <td>
+                <div class="asset-cell">
+                  <span class="asset-main">
                     <strong :title="formatMoney(row.account.balance)">{{ formatCompactMoney(row.account.balance) }}</strong>
                     <span
                       v-if="hasDailyBalanceDisplay(row.account)"
-                      class="account-balance-cell__daily"
+                      class="asset-delta"
                       :class="dailyBalanceDisplayClass(row.account)"
                       :title="dailyBalanceDisplayTitle(row.account)"
-                    >
-                      {{ formatDailyBalanceDisplay(row.account) }}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <span
-                    class="auto-checkin-badge"
-                    :class="row.account.checkinEnabled ? 'is-on' : 'is-off'"
-                    title="如需修改自动签到，请进入编辑账号"
-                  >
-                    {{ row.account.checkinEnabled ? '开启' : '关闭' }}
+                    >{{ formatDailyBalanceDisplay(row.account) }}</span>
                   </span>
-                </td>
-                <td>
-                  <div class="account-status-cell">
-                    <n-tag :type="healthTagType(row.account.healthState)" size="small" :bordered="false">
-                      {{ healthLabel(row.account.healthState) }}
-                    </n-tag>
-                    <span :class="row.account.healthState === 'normal' ? 'muted-small' : 'error-small'" :title="row.account.healthMessage || ''">
-                      {{ row.account.healthMessage || '-' }}<span v-if="row.account.useProxy"> · 本地代理</span>
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <div class="announcement-cell">
-                    <n-button
-                      class="announcement-pill"
-                      :class="{ 'has-unread': row.account.announcementUnreadCount > 0 }"
-                      size="small"
-                      :disabled="isAccountBusy(row.account.id)"
-                      :aria-label="`查看 ${row.account.site.name} 的公告`"
-                      @click="openAnnouncementsModal(row.account)"
-                    >
-                      <span class="announcement-pill__label">公告</span>
-                      <span v-if="row.account.announcementUnreadCount > 0" class="announcement-pill__badge">
-                        {{ formatAnnouncementUnreadCount(row.account.announcementUnreadCount) }}
-                      </span>
-                      <span v-else class="announcement-pill__hint">查看</span>
-                    </n-button>
-                  </div>
-                </td>
-                <td>
-                  <div class="account-actions">
-                    <n-button
-                      class="row-btn row-btn-blue"
-                      :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'test') }"
-                      size="small"
-                      :loading="isAccountActionLoading(row.account.id, 'test')"
-                      :disabled="isAccountBusy(row.account.id)"
-                      @click="testAccount(row.account.id)"
-                    >
-                      <span class="row-btn-label">检测</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-violet"
-                      :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'models') }"
-                      size="small"
-                      :loading="isAccountActionLoading(row.account.id, 'models')"
-                      :disabled="isAccountBusy(row.account.id)"
-                      @click="openModelsModal(row.account)"
-                    >
-                      <span class="row-btn-label">模型</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-green"
-                      :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'checkin') }"
-                      size="small"
-                      :loading="isAccountActionLoading(row.account.id, 'checkin')"
-                      :disabled="isAccountBusy(row.account.id)"
-                      @click="runAccountCheckin(row.account.id)"
-                    >
-                      <span class="row-btn-label">签到</span>
-                    </n-button>
-                    <n-button
-                      class="row-btn row-btn-gray"
-                      :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'balance') }"
-                      size="small"
-                      :loading="isAccountActionLoading(row.account.id, 'balance')"
-                      :disabled="isAccountBusy(row.account.id)"
-                      @click="refreshAccountBalance(row.account.id)"
-                    >
-                      <span class="row-btn-label">余额</span>
-                    </n-button>
-                    <n-button class="row-btn row-btn-gray" size="small" :disabled="isAccountBusy(row.account.id)" @click="openEditModal(row.account)">编辑</n-button>
-                    <n-button class="row-btn row-btn-red" size="small" :disabled="isAccountBusy(row.account.id)" @click="confirmDelete(row.account)">删除</n-button>
-                  </div>
-                </td>
-              </tr>
-            </template>
-          </tbody>
+                </div>
+              </td>
+              <td>
+                <span
+                  class="status-badge"
+                  :class="row.account.checkinEnabled ? 'is-success' : 'is-muted'"
+                  title="如需修改自动签到，请进入编辑账号"
+                >
+                  <span class="dot"></span>{{ row.account.checkinEnabled ? '开启' : '关闭' }}
+                </span>
+              </td>
+              <td>
+                <div class="status-cell">
+                  <span class="status-badge" :class="healthBadgeClass(row.account.healthState)">
+                    <span class="dot"></span>{{ healthLabel(row.account.healthState) }}
+                  </span>
+                  <span
+                    v-if="row.account.healthState !== 'normal' && row.account.healthMessage"
+                    class="tip-icon"
+                    :title="row.account.healthMessage + (row.account.useProxy ? ' · 本地代理' : '')"
+                    aria-hidden="true"
+                  >!</span>
+                </div>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="notice-btn"
+                  :class="{ 'has-unread': row.account.announcementUnreadCount > 0 }"
+                  :disabled="isAccountBusy(row.account.id)"
+                  :aria-label="`查看 ${row.account.site.name} 的公告`"
+                  @click="openAnnouncementsModal(row.account)"
+                >
+                  <MegaphoneGlyph />
+                  <span>{{ row.account.announcementUnreadCount > 0 ? `新公告 (${formatAnnouncementUnreadCount(row.account.announcementUnreadCount)})` : '查看公告' }}</span>
+                </button>
+              </td>
+              <td>
+                <div class="action-group">
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'test') }"
+                    size="small"
+                    :loading="isAccountActionLoading(row.account.id, 'test')"
+                    :disabled="isAccountBusy(row.account.id)"
+                    @click="testAccount(row.account.id)"
+                  >
+                    <span class="row-btn-label">检测</span>
+                  </n-button>
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'checkin') }"
+                    size="small"
+                    :loading="isAccountActionLoading(row.account.id, 'checkin')"
+                    :disabled="isAccountBusy(row.account.id)"
+                    @click="runAccountCheckin(row.account.id)"
+                  >
+                    <span class="row-btn-label">签到</span>
+                  </n-button>
+                  <n-button
+                    class="row-btn"
+                    :class="{ 'is-loading-pretty': isAccountActionLoading(row.account.id, 'balance') }"
+                    size="small"
+                    :loading="isAccountActionLoading(row.account.id, 'balance')"
+                    :disabled="isAccountBusy(row.account.id)"
+                    @click="refreshAccountBalance(row.account.id)"
+                  >
+                    <span class="row-btn-label">余额</span>
+                  </n-button>
+                  <n-button class="row-btn" size="small" :disabled="isAccountBusy(row.account.id)" @click="openEditModal(row.account)">编辑</n-button>
+                  <n-button class="row-btn is-danger" size="small" :disabled="isAccountBusy(row.account.id)" @click="confirmDelete(row.account)">删除</n-button>
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
         </table>
       </div>
       <div class="accounts-pagination">
@@ -401,11 +381,20 @@
       preset="card"
       class="public-checkin-modal account-modal"
       :class="{ 'is-pokemon-modal': accountKind === 'pokemon' }"
-      :title="accountModalTitle"
       :style="{ width: accountKind === 'pokemon' ? 'min(1180px, 96vw)' : 'min(720px, 94vw)', borderRadius: '12px' }"
       content-style="max-height: calc(100vh - 150px); overflow: auto;"
       @after-leave="resetAccountModalContext"
     >
+      <template #header>
+        <div class="panel-modal-header">
+          <span class="panel-modal-icon"><UserPlusGlyph /></span>
+          <span class="panel-modal-titles">
+            <strong>{{ accountModalTitle }}</strong>
+            <small>维护公益站、GLaDOS 与 dian115 账号</small>
+          </span>
+        </div>
+      </template>
+
       <div class="account-kind-switch">
         <div>
           <strong>账号类型</strong>
@@ -425,61 +414,59 @@
           <input type="password" tabindex="-1" autocomplete="new-password" name="public-checkin-autofill-password" />
         </div>
 
-        <div class="form-grid">
-          <n-form-item label="站点名称">
-            <n-input
-              v-model:value="accountForm.siteName"
-              placeholder="例如：公益站 A"
-              :input-props="accountSiteNameInputProps"
-            />
-          </n-form-item>
-          <n-form-item label="站点 URL">
-            <n-input
-              v-model:value="accountForm.siteUrl"
-              placeholder="https://new-api.example.com"
-              :input-props="accountSiteUrlInputProps"
-            />
-          </n-form-item>
-        </div>
+        <section class="form-section">
+          <h3 class="form-section-title"><LinkGlyph />站点信息</h3>
+          <div class="form-grid">
+            <n-form-item label="站点名称">
+              <n-input
+                v-model:value="accountForm.siteName"
+                placeholder="例如：公益站 A"
+                :input-props="accountSiteNameInputProps"
+              />
+            </n-form-item>
+            <n-form-item label="站点 URL">
+              <n-input
+                v-model:value="accountForm.siteUrl"
+                placeholder="https://new-api.example.com"
+                :input-props="accountSiteUrlInputProps"
+              />
+            </n-form-item>
+          </div>
+        </section>
 
-        <n-form-item :label="editingAccount ? 'Key（留空则不修改）' : 'Key'">
-          <n-input
-            v-model:value="accountForm.key"
-            type="textarea"
-            :autosize="{ minRows: 5, maxRows: 8 }"
-            :input-props="accountKeyInputProps"
-            placeholder='Cookie: session=...; acw_tc=...
+        <section class="form-section">
+          <h3 class="form-section-title"><KeyGlyph />登录凭据</h3>
+          <n-form-item :label="editingAccount ? 'Key（留空则不修改）' : 'Key'">
+            <n-input
+              v-model:value="accountForm.key"
+              type="textarea"
+              :autosize="{ minRows: 4, maxRows: 8 }"
+              :input-props="accountKeyInputProps"
+              placeholder='Cookie: session=...; acw_tc=...
 或 access_token
 或 {"username":"username","password":"password"}'
-          />
-          <template #feedback>
-            会自动识别 cookie、access_token、username/password，服务端加密保存。
-          </template>
-        </n-form-item>
+            />
+            <template #feedback>
+              会自动识别 cookie、access_token、username/password，服务端加密保存。
+            </template>
+          </n-form-item>
 
-        <n-form-item :label="editingAccount ? 'User ID / New-Api-User（修改 Key 时填写）' : 'User ID / New-Api-User'">
-          <SecretInput
-            v-model:value="accountForm.platformUserId"
-            placeholder="可从浏览器 Network 请求头 New-Api-User 中复制"
-            :input-props="accountPlatformUserIdInputProps"
-          />
-        </n-form-item>
+          <n-form-item :label="editingAccount ? 'User ID / New-Api-User（修改 Key 时填写）' : 'User ID / New-Api-User'">
+            <SecretInput
+              v-model:value="accountForm.platformUserId"
+              placeholder="可从浏览器 Network 请求头 New-Api-User 中复制"
+              :input-props="accountPlatformUserIdInputProps"
+            />
+          </n-form-item>
+        </section>
 
-        <n-form-item :label="editingAccount ? '模型检测 API Key（留空则不修改）' : '模型检测 API Key'">
-          <SecretInput
-            v-model:value="accountForm.apiKey"
-            placeholder="仅用于模型检测，填写站点的 API Key"
-            :input-props="accountApiKeyInputProps"
-          />
-          <template #feedback>
-            该 Key 仅用于“模型”按钮的模型列表和测速，不影响签到、余额和连接检测。
-          </template>
-        </n-form-item>
-
-        <div class="switch-row">
-          <n-checkbox v-model:checked="accountForm.checkinEnabled">启用自动签到</n-checkbox>
-          <n-checkbox v-model:checked="accountForm.useProxy">启用本地代理</n-checkbox>
-        </div>
+        <section class="form-section">
+          <h3 class="form-section-title"><GearGlyph />账号选项</h3>
+          <div class="switch-row">
+            <n-checkbox v-model:checked="accountForm.checkinEnabled">启用自动签到</n-checkbox>
+            <n-checkbox v-model:checked="accountForm.useProxy">启用本地代理</n-checkbox>
+          </div>
+        </section>
       </n-form>
 
       <n-form v-else-if="accountKind === 'glados'" label-placement="top" class="account-form designed-form glados-form" autocomplete="off">
@@ -488,34 +475,40 @@
           <input type="password" tabindex="-1" autocomplete="new-password" name="glados-autofill-password" />
         </div>
 
-        <n-form-item :label="editingGladosAccount ? '账号名称' : '账号名称'">
-          <n-input v-model:value="gladosForm.label" placeholder="例如：GLaDOS A" />
-        </n-form-item>
+        <section class="form-section">
+          <h3 class="form-section-title"><UserPlusGlyph />账号信息</h3>
+          <n-form-item label="账号名称">
+            <n-input v-model:value="gladosForm.label" placeholder="例如：GLaDOS A" />
+          </n-form-item>
 
-        <n-form-item :label="editingGladosAccount ? 'Cookie（留空则不修改）' : 'Cookie'">
-          <SecretInput
-            v-model:value="gladosForm.cookie"
-            placeholder="koa:sess=eyJ...; koa:sess.sig=..."
-            :input-props="accountGladosCookieInputProps"
-          />
-          <template #feedback>
-            从浏览器 GLaDOS 控制台「Network → 请求头 → Cookie」复制，服务端加密保存。
-          </template>
-        </n-form-item>
+          <n-form-item :label="editingGladosAccount ? 'Cookie（留空则不修改）' : 'Cookie'">
+            <SecretInput
+              v-model:value="gladosForm.cookie"
+              placeholder="koa:sess=eyJ...; koa:sess.sig=..."
+              :input-props="accountGladosCookieInputProps"
+            />
+            <template #feedback>
+              从浏览器 GLaDOS 控制台「Network → 请求头 → Cookie」复制，服务端加密保存。
+            </template>
+          </n-form-item>
+        </section>
 
-        <div class="switch-row">
-          <n-checkbox v-model:checked="gladosForm.checkinEnabled">启用自动签到</n-checkbox>
-          <n-checkbox v-model:checked="gladosForm.exchangeEnabled">启用积分兑换</n-checkbox>
-          <n-checkbox v-model:checked="gladosForm.useProxy">使用系统代理</n-checkbox>
-        </div>
-        <div class="glados-proxy-hint">
-          默认直连 glados.cloud。仅当服务器无法直连时才勾选；若系统代理的规则未覆盖该域名，走代理反而会连接失败。
-        </div>
+        <section class="form-section">
+          <h3 class="form-section-title"><GearGlyph />签到与兑换</h3>
+          <div class="switch-row">
+            <n-checkbox v-model:checked="gladosForm.checkinEnabled">启用自动签到</n-checkbox>
+            <n-checkbox v-model:checked="gladosForm.exchangeEnabled">启用积分兑换</n-checkbox>
+            <n-checkbox v-model:checked="gladosForm.useProxy">使用系统代理</n-checkbox>
+          </div>
+          <div class="glados-proxy-hint">
+            默认直连 glados.cloud。仅当服务器无法直连时才勾选；若系统代理的规则未覆盖该域名，走代理反而会连接失败。
+          </div>
 
-        <n-form-item v-if="gladosForm.exchangeEnabled" label="积分兑换计划">
-          <n-select v-model:value="gladosForm.exchangePlan" :options="gladosExchangePlanOptions" />
-          <template #feedback>签到后总积分达到所选门槛才会触发兑换成 GLaDOS 天数。</template>
-        </n-form-item>
+          <n-form-item v-if="gladosForm.exchangeEnabled" label="积分兑换计划">
+            <n-select v-model:value="gladosForm.exchangePlan" :options="gladosExchangePlanOptions" />
+            <template #feedback>签到后总积分达到所选门槛才会触发兑换成 GLaDOS 天数。</template>
+          </n-form-item>
+        </section>
       </n-form>
 
       <n-form v-else-if="accountKind === 'dian115'" label-placement="top" class="account-form designed-form dian115-form" autocomplete="off">
@@ -524,56 +517,62 @@
           <input type="password" tabindex="-1" autocomplete="new-password" name="dian115-autofill-password" />
         </div>
 
-        <n-form-item label="账号名称">
-          <n-input v-model:value="dian115Form.label" placeholder="例如：dian115 主号" />
-        </n-form-item>
-
-        <div class="form-grid">
-          <n-form-item label="登录方式">
-            <n-radio-group v-model:value="dian115Form.credentialType">
-              <n-radio value="password">邮箱密码</n-radio>
-              <n-radio value="cookie">Cookie</n-radio>
-            </n-radio-group>
+        <section class="form-section">
+          <h3 class="form-section-title"><UserPlusGlyph />账号信息</h3>
+          <n-form-item label="账号名称">
+            <n-input v-model:value="dian115Form.label" placeholder="例如：dian115 主号" />
           </n-form-item>
-          <n-form-item label="签到模式">
-            <n-radio-group v-model:value="dian115Form.checkinMode">
-              <n-radio value="normal">普通签到</n-radio>
-              <n-radio value="lucky">运气签到</n-radio>
-            </n-radio-group>
-          </n-form-item>
-        </div>
 
-        <template v-if="dian115Form.credentialType === 'password'">
           <div class="form-grid">
-            <n-form-item label="邮箱">
-              <n-input
-                v-model:value="dian115Form.email"
-                placeholder="登录 m.dian115.com 使用的邮箱"
-                :input-props="{ autocomplete: 'off', name: 'dian115-email', spellcheck: false }"
-              />
+            <n-form-item label="登录方式">
+              <n-radio-group v-model:value="dian115Form.credentialType">
+                <n-radio value="password">邮箱密码</n-radio>
+                <n-radio value="cookie">Cookie</n-radio>
+              </n-radio-group>
             </n-form-item>
-            <n-form-item :label="editingDian115Account ? '密码（留空则不修改）' : '密码'">
-              <SecretInput
-                v-model:value="dian115Form.password"
-                placeholder="登录密码，服务端加密保存"
-                :input-props="accountDian115PasswordInputProps"
-              />
+            <n-form-item label="签到模式">
+              <n-radio-group v-model:value="dian115Form.checkinMode">
+                <n-radio value="normal">普通签到</n-radio>
+                <n-radio value="lucky">运气签到</n-radio>
+              </n-radio-group>
             </n-form-item>
           </div>
-        </template>
 
-        <n-form-item v-else :label="editingDian115Account ? 'Cookie（留空则不修改）' : 'Cookie'">
-          <SecretInput
-            v-model:value="dian115Form.cookie"
-            placeholder="从浏览器 m.dian115.com 的 Network → 请求头 → Cookie 复制完整内容"
-            :input-props="accountDian115CookieInputProps"
-          />
-        </n-form-item>
+          <template v-if="dian115Form.credentialType === 'password'">
+            <div class="form-grid">
+              <n-form-item label="邮箱">
+                <n-input
+                  v-model:value="dian115Form.email"
+                  placeholder="登录 m.dian115.com 使用的邮箱"
+                  :input-props="{ autocomplete: 'off', name: 'dian115-email', spellcheck: false }"
+                />
+              </n-form-item>
+              <n-form-item :label="editingDian115Account ? '密码（留空则不修改）' : '密码'">
+                <SecretInput
+                  v-model:value="dian115Form.password"
+                  placeholder="登录密码，服务端加密保存"
+                  :input-props="accountDian115PasswordInputProps"
+                />
+              </n-form-item>
+            </div>
+          </template>
 
-        <div class="switch-row">
-          <n-checkbox v-model:checked="dian115Form.checkinEnabled">启用自动签到</n-checkbox>
-          <n-checkbox v-model:checked="dian115Form.useProxy">使用系统代理</n-checkbox>
-        </div>
+          <n-form-item v-else :label="editingDian115Account ? 'Cookie（留空则不修改）' : 'Cookie'">
+            <SecretInput
+              v-model:value="dian115Form.cookie"
+              placeholder="从浏览器 m.dian115.com 的 Network → 请求头 → Cookie 复制完整内容"
+              :input-props="accountDian115CookieInputProps"
+            />
+          </n-form-item>
+        </section>
+
+        <section class="form-section">
+          <h3 class="form-section-title"><GearGlyph />账号选项</h3>
+          <div class="switch-row">
+            <n-checkbox v-model:checked="dian115Form.checkinEnabled">启用自动签到</n-checkbox>
+            <n-checkbox v-model:checked="dian115Form.useProxy">使用系统代理</n-checkbox>
+          </div>
+        </section>
       </n-form>
 
       <PokemonRenewalView
@@ -609,7 +608,17 @@
       </template>
     </n-modal>
 
-    <n-modal v-model:show="logModalVisible" preset="card" class="public-checkin-modal log-modal" title="签到日志" style="width: min(920px, 94vw); border-radius: 12px;">
+    <n-modal v-model:show="logModalVisible" preset="card" class="public-checkin-modal log-modal" style="width: min(920px, 94vw); border-radius: 12px;">
+      <template #header>
+        <div class="panel-modal-header">
+          <span class="panel-modal-icon"><ListGlyph /></span>
+          <span class="panel-modal-titles">
+            <strong>签到日志</strong>
+            <small>按来源查看签到、重试与失败记录</small>
+          </span>
+        </div>
+      </template>
+
       <div class="log-panel">
         <div class="log-filters">
           <n-select v-model:value="logSource" :options="logSourceOptions" />
@@ -748,61 +757,106 @@
       </template>
     </n-modal>
 
-    <n-modal v-model:show="settingsModalVisible" preset="card" class="public-checkin-modal settings-modal" title="调度设置" style="width: min(560px, 94vw); max-height: calc(100dvh - 32px); margin: 16px auto; border-radius: 12px;">
-      <n-form label-placement="top" class="designed-form settings-form">
-        <p class="schedule-note">签到设置从次日生效，当天沿用已生成的计划。首次启用也从次日开始。</p>
-        <n-form-item label="执行方式">
-          <n-select v-model:value="settingsForm.scheduleMode" :options="[{ label: '每天随机时间', value: 'random' }, { label: '每天固定时间', value: 'fixed' }]" />
-        </n-form-item>
-        <div v-if="settingsForm.scheduleMode === 'random'" class="schedule-fields">
-          <n-form-item label="随机开始时间" :validation-status="settingsErrors.randomStartTime ? 'error' : undefined" :feedback="settingsErrors.randomStartTime">
-            <n-time-picker v-model:formatted-value="settingsForm.randomStartTime" placeholder="随机开始时间" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 100%;" />
-          </n-form-item>
-          <n-form-item label="随机结束时间" :validation-status="settingsErrors.randomEndTime ? 'error' : undefined" :feedback="settingsErrors.randomEndTime">
-            <n-time-picker v-model:formatted-value="settingsForm.randomEndTime" placeholder="随机结束时间" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 100%;" />
-          </n-form-item>
+    <n-modal
+      v-model:show="settingsModalVisible"
+      preset="card"
+      class="public-checkin-modal settings-modal"
+      :bordered="false"
+      style="width: min(880px, 94vw); max-height: calc(100dvh - 32px); margin: 16px auto; border-radius: 16px;"
+    >
+      <template #header>
+        <div class="panel-modal-header">
+          <span class="panel-modal-icon"><SlidersGlyph /></span>
+          <span class="panel-modal-titles">
+            <strong>调度设置</strong>
+            <small>签到计划、失败重试与检测频率</small>
+          </span>
         </div>
-        <n-form-item v-else label="每日签到时间" :validation-status="settingsErrors.checkinTime ? 'error' : undefined" :feedback="settingsErrors.checkinTime">
-          <n-time-picker
-            v-model:formatted-value="settingsForm.checkinTime"
-            format="HH:mm"
-            value-format="HH:mm"
-            clearable
-            placeholder="请选择签到时间"
-            style="width: 100%;"
-          />
-        </n-form-item>
-        <n-form-item label="失败后额外重试次数" :validation-status="settingsErrors.maxRetries ? 'error' : undefined" :feedback="settingsErrors.maxRetries">
-          <n-input-number v-model:value="settingsForm.maxRetries" :input-props="{ 'aria-label': '失败后额外重试次数' }" :min="0" :max="3" :precision="0" style="width: 100%;" />
-        </n-form-item>
-        <div class="schedule-fields">
-          <n-form-item label="最短重试间隔（分钟）" :validation-status="settingsErrors.retryMinMinutes ? 'error' : undefined" :feedback="settingsErrors.retryMinMinutes">
-            <n-input-number v-model:value="settingsForm.retryMinMinutes" :input-props="{ 'aria-label': '最短重试间隔（分钟）' }" :min="1" :max="1440" :precision="0" style="width: 100%;" />
+      </template>
+
+      <div class="settings-banner">
+        <InfoGlyph />
+        <span>签到设置从<b>次日生效</b>，当天沿用已生成的计划；首次启用也从次日开始。</span>
+      </div>
+
+      <n-form label-placement="top" class="settings-form">
+        <section class="form-section">
+          <h3 class="form-section-title"><ClockGlyph />执行计划与时间段</h3>
+          <n-form-item label="执行方式">
+            <n-select v-model:value="settingsForm.scheduleMode" :options="[{ label: '每天随机时间（推荐）', value: 'random' }, { label: '每天固定时间', value: 'fixed' }]" />
           </n-form-item>
-          <n-form-item label="最长重试间隔（分钟）" :validation-status="settingsErrors.retryMaxMinutes ? 'error' : undefined" :feedback="settingsErrors.retryMaxMinutes">
-            <n-input-number v-model:value="settingsForm.retryMaxMinutes" :input-props="{ 'aria-label': '最长重试间隔（分钟）' }" :min="1" :max="1440" :precision="0" style="width: 100%;" />
+          <div v-if="settingsForm.scheduleMode === 'random'" class="schedule-fields">
+            <n-form-item label="随机开始时间" :validation-status="settingsErrors.randomStartTime ? 'error' : undefined" :feedback="settingsErrors.randomStartTime">
+              <n-time-picker v-model:formatted-value="settingsForm.randomStartTime" placeholder="随机开始时间" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 100%;" />
+            </n-form-item>
+            <n-form-item label="随机结束时间" :validation-status="settingsErrors.randomEndTime ? 'error' : undefined" :feedback="settingsErrors.randomEndTime">
+              <n-time-picker v-model:formatted-value="settingsForm.randomEndTime" placeholder="随机结束时间" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 100%;" />
+            </n-form-item>
+          </div>
+          <n-form-item v-else label="每日签到时间" :validation-status="settingsErrors.checkinTime ? 'error' : undefined" :feedback="settingsErrors.checkinTime">
+            <n-time-picker
+              v-model:formatted-value="settingsForm.checkinTime"
+              format="HH:mm"
+              value-format="HH:mm"
+              clearable
+              placeholder="请选择签到时间"
+              style="width: 100%;"
+            />
           </n-form-item>
-        </div>
-        <p class="schedule-note">整批账号每天随机开始一次；仅失败账号按随机间隔重试，成功即停止，重试不跨天。首次汇总后，有重试时再发送最终汇总。</p>
-        <n-form-item label="公告自动检测">
-          <n-select v-model:value="settingsForm.announcementPollingIntervalMinutes" :options="announcementPollingOptions" />
-          <template #feedback>默认 30 分钟一次，任务串行执行且不可重叠，避免对公益站造成明显压力。</template>
-        </n-form-item>
-        <n-form-item label="时区">
-          <n-select v-model:value="settingsForm.timezone" :options="timezoneOptions" />
-        </n-form-item>
+          <p class="form-hint">随机模式下每天在所选时间窗内生成一次开始时间，避免整点集中请求。</p>
+        </section>
+
+        <section class="form-section">
+          <h3 class="form-section-title"><RetryGlyph />失败重试策略</h3>
+          <n-form-item label="失败后额外重试次数" :validation-status="settingsErrors.maxRetries ? 'error' : undefined" :feedback="settingsErrors.maxRetries">
+            <n-input-number v-model:value="settingsForm.maxRetries" :input-props="{ 'aria-label': '失败后额外重试次数' }" :min="0" :max="3" :precision="0" button-placement="both" style="width: 100%;">
+              <template #suffix>次</template>
+            </n-input-number>
+          </n-form-item>
+          <div class="schedule-fields">
+            <n-form-item label="最短重试间隔（分钟）" :validation-status="settingsErrors.retryMinMinutes ? 'error' : undefined" :feedback="settingsErrors.retryMinMinutes">
+              <n-input-number v-model:value="settingsForm.retryMinMinutes" :input-props="{ 'aria-label': '最短重试间隔（分钟）' }" :min="1" :max="1440" :precision="0" button-placement="both" style="width: 100%;">
+                <template #suffix>分钟</template>
+              </n-input-number>
+            </n-form-item>
+            <n-form-item label="最长重试间隔（分钟）" :validation-status="settingsErrors.retryMaxMinutes ? 'error' : undefined" :feedback="settingsErrors.retryMaxMinutes">
+              <n-input-number v-model:value="settingsForm.retryMaxMinutes" :input-props="{ 'aria-label': '最长重试间隔（分钟）' }" :min="1" :max="1440" :precision="0" button-placement="both" style="width: 100%;">
+                <template #suffix>分钟</template>
+              </n-input-number>
+            </n-form-item>
+          </div>
+          <p class="form-hint">整批账号每天随机开始一次；仅失败账号按随机间隔重试，成功即停止，重试不跨天。</p>
+        </section>
+
+        <section class="form-section">
+          <h3 class="form-section-title"><GearGlyph />系统与检测频率</h3>
+          <div class="schedule-fields">
+            <n-form-item label="公告自动检测">
+              <n-select v-model:value="settingsForm.announcementPollingIntervalMinutes" :options="announcementPollingOptions" />
+            </n-form-item>
+            <n-form-item label="时区">
+              <n-select v-model:value="settingsForm.timezone" :options="timezoneOptions" />
+            </n-form-item>
+          </div>
+          <p class="form-hint">公告检测任务串行执行且不可重叠，避免给公益站造成明显压力。</p>
+        </section>
+
         <div class="schedule-status" role="status" aria-live="polite">
-          <template v-if="schedulerStatus">
-            <strong>今日任务：{{ scheduleStateLabels[schedulerStatus.state] }}</strong>
-            <div>当前计划时区：{{ schedulerStatus.timezone }}</div>
-            <div>今日计划时间：{{ formatScheduleTime(schedulerStatus.plannedAt) }}</div>
-            <div>待重试账号：{{ schedulerStatus.pendingRetries }}</div>
-            <div>下次执行时间：{{ formatScheduleTime(schedulerStatus.nextRunAt) }}</div>
-            <div v-if="schedulerStatus.activationDate && schedulerStatus.localDate < schedulerStatus.activationDate">首次启用日期：{{ schedulerStatus.activationDate }}</div>
-          </template>
-          <span v-else>{{ schedulerStatusError || '正在读取今日计划…' }}</span>
+          <div class="schedule-status-header">
+            <strong>今日计划状态</strong>
+            <span v-if="schedulerStatus" class="status-tag">{{ scheduleStateLabels[schedulerStatus.state] }}</span>
+          </div>
+          <div v-if="schedulerStatus" class="schedule-status-body">
+            <span>当前计划时区：{{ schedulerStatus.timezone }}</span>
+            <span>今日计划时间：{{ formatScheduleTime(schedulerStatus.plannedAt) }}</span>
+            <span>待重试账号：{{ schedulerStatus.pendingRetries }}</span>
+            <span>下次执行时间：{{ formatScheduleTime(schedulerStatus.nextRunAt) }}</span>
+            <span v-if="schedulerStatus.activationDate && schedulerStatus.localDate < schedulerStatus.activationDate">首次启用日期：{{ schedulerStatus.activationDate }}</span>
+          </div>
+          <span v-else class="schedule-status-empty">{{ schedulerStatusError || '正在读取今日计划…' }}</span>
         </div>
       </n-form>
+
       <template #footer>
         <div class="modal-footer">
           <n-button type="error" ghost @click="cleanupLogs">清理 30 天前日志</n-button>
@@ -814,95 +868,6 @@
       </template>
     </n-modal>
 
-    <n-modal v-model:show="modelsModalVisible" preset="card" class="public-checkin-modal models-modal" :title="modelsModalTitle" style="width: min(680px, 94vw); border-radius: 12px;">
-      <div class="models-modal-body">
-        <div class="models-summary">
-          <span>共 {{ modelProbeItems.length }} 个模型</span>
-          <span v-if="modelsLoading" class="models-summary-loading">正在读取...</span>
-          <span v-else-if="isCurrentSiteProbeBlocked" class="models-summary-cooldown">{{ modelsCooldownText }}</span>
-        </div>
-
-        <div v-if="modelsLoading && modelProbeItems.length === 0" class="models-loading-list">
-          <div v-for="index in 6" :key="index" class="model-skeleton-row"></div>
-        </div>
-
-        <div v-else-if="modelProbeItems.length === 0" class="table-empty">
-          未读取到可用模型。该站点暂时没有返回模型列表，请确认 API Key 有模型权限，或稍后再试。
-        </div>
-
-        <div v-else class="models-list">
-          <div
-            v-for="item in modelProbeItems"
-            :key="item.model"
-            class="model-entry"
-          >
-            <div class="model-row" :class="modelRowClass(item.model)">
-              <div class="model-row-main">
-                <span class="model-row-indicator"></span>
-                <span class="model-row-name">{{ item.model }}</span>
-              </div>
-              <div class="model-row-actions">
-                <span
-                  v-if="modelProbeResults[item.model]"
-                  class="model-probe-status"
-                  :class="modelProbeResults[item.model]?.success ? 'is-success' : 'is-failed'"
-                >
-                  {{ modelProbeResults[item.model]?.success ? '成功' : '失败' }}
-                </span>
-                <n-button
-                  size="small"
-                  secondary
-                  type="primary"
-                  :loading="isModelProbeLoading(item.model)"
-                  :disabled="isAnotherModelProbeRunning(item.model)"
-                  @click="runModelProbe(item.model)"
-                >
-                  {{ modelProbeResults[item.model] ? '重试' : '检测' }}
-                </n-button>
-              </div>
-            </div>
-
-            <div v-if="activeModelProbeName === item.model && activeModelProbePanel" class="model-probe-panel">
-              <div class="model-probe-log">
-                <div class="model-probe-line">
-                  <span class="model-probe-label">开始检测站点：</span>
-                  <span class="model-probe-value">{{ activeModelProbePanel.siteName }}</span>
-                </div>
-                <div class="model-probe-line">
-                  <span class="model-probe-label">已选模型：</span>
-                  <span class="model-probe-value">{{ activeModelProbePanel.model }}</span>
-                </div>
-                <div class="model-probe-line">
-                  <span class="model-probe-label">发送测试消息：</span>
-                  <span class="model-probe-value">"{{ activeModelProbePanel.prompt }}"</span>
-                </div>
-                <div v-if="activeModelProbeLoading" class="model-probe-line is-muted">
-                  正在等待模型响应...
-                </div>
-                <template v-else>
-                  <div class="model-probe-line">
-                    <span class="model-probe-label">{{ activeModelProbePanel.success ? '响应：' : '失败：' }}</span>
-                  </div>
-                  <pre class="model-probe-response">{{ activeModelProbePanel.success ? activeModelProbePanel.responseText : activeModelProbePanel.errorMessage }}</pre>
-                  <div class="model-probe-divider"></div>
-                  <div class="model-probe-footer" :class="activeModelProbePanel.success ? 'is-success' : 'is-failed'">
-                    <span>{{ activeModelProbePanel.success ? '检测完成' : '检测失败' }}</span>
-                    <span>{{ activeModelProbePanel.latencyMs }} ms</span>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <div class="modal-footer">
-          <div class="modal-footer-actions">
-            <n-button @click="closeModelsModal">关闭</n-button>
-          </div>
-        </div>
-      </template>
-    </n-modal>
   </div>
 </template>
 
@@ -929,9 +894,9 @@ import {
   type DataTableColumns
 } from 'naive-ui';
 import SecretInput from '../components/SecretInput.vue';
-import { CopyGlyph } from '../components/icons';
+import { ClockGlyph, GearGlyph, InfoGlyph, KeyGlyph, LinkGlyph, ListGlyph, MegaphoneGlyph, RetryGlyph, SlidersGlyph, UserPlusGlyph } from '../components/icons';
 import PokemonRenewalView from './PokemonRenewalView.vue';
-import { PublicCheckinProbeRateLimitError, api } from '../api';
+import { api } from '../api';
 import { usePublicCheckinConsole } from '../state/public-checkin-console';
 import { renderPublicCheckinAnnouncementContent } from '../utils/public-checkin-announcements';
 import { copyToClipboard } from '../utils/clipboard';
@@ -939,9 +904,6 @@ import type {
   PublicCheckinAccount,
   PublicCheckinAnnouncement,
   PublicCheckinLog,
-  PublicCheckinModelProbeItem,
-  PublicCheckinProbeRateLimit,
-  PublicCheckinSingleModelProbeResponse,
   PublicCheckinStatus,
   PublicCheckinSettings,
   PokemonRenewalAccount,
@@ -977,7 +939,6 @@ const {
   saveAccount,
   deleteAccount,
   testAccount,
-  testAccountModels,
   runAccountCheckin,
   refreshAccountBalance,
   runAllCheckin,
@@ -999,7 +960,6 @@ const dian115Loading = ref(true);
 const logModalVisible = ref(false);
 const announcementsModalVisible = ref(false);
 const settingsModalVisible = ref(false);
-const modelsModalVisible = ref(false);
 const connectionTesting = ref(false);
 const editingAccount = ref<PublicCheckinAccount | null>(null);
 const editingGladosAccount = ref<GladosCheckinAccount | null>(null);
@@ -1009,17 +969,6 @@ const announcements = ref<PublicCheckinAnnouncement[]>([]);
 const announcementsLoading = ref(false);
 const announcementsSyncing = ref(false);
 const announcementError = ref('');
-const modelsLoading = ref(false);
-const modelsModalSiteName = ref('');
-const modelProbeItems = ref<PublicCheckinModelProbeItem[]>([]);
-const modelsModalAccountId = ref<number | null>(null);
-const modelsModalSiteId = ref<number | null>(null);
-const activeModelProbeName = ref('');
-const activeModelProbeLoading = ref(false);
-const activeModelProbePanel = ref<PublicCheckinSingleModelProbeResponse | null>(null);
-const modelProbeResults = ref<Record<string, PublicCheckinSingleModelProbeResponse>>({});
-const siteProbeRateLimits = ref<Record<number, PublicCheckinProbeRateLimit>>({});
-const currentProbeCooldownSeconds = ref(0);
 const expandedAnnouncementIds = ref<Set<number>>(new Set());
 const accountPage = ref(1);
 const accountPageSize = 12;
@@ -1028,7 +977,7 @@ const logPageSize = 10;
 const announcementCache = new Map<number, PublicCheckinAnnouncement[]>();
 let announcementSessionId = 0;
 let announcementSyncedSessionId: number | null = null;
-let modelProbeCooldownTimer: ReturnType<typeof setInterval> | null = null;
+
 
 type AccountListRow =
   | { key: string; kind: 'public'; account: PublicCheckinAccount }
@@ -1074,17 +1023,10 @@ const accountPlatformUserIdInputProps = {
   spellcheck: false
 };
 
-const accountApiKeyInputProps = {
-  autocomplete: 'new-password',
-  name: 'public-checkin-model-api-key',
-  spellcheck: false
-};
-
 const accountForm = reactive({
   siteName: '',
   siteUrl: '',
   key: '',
-  apiKey: '',
   platformUserId: '',
   checkinEnabled: true,
   useProxy: true
@@ -1260,17 +1202,6 @@ const accountKindSwitchDescription = computed(() => {
 });
 const logPageCount = computed(() => Math.max(1, Math.ceil(activeLogs.value.total / logPageSize)));
 type PublicCheckinBusyAction = NonNullable<typeof busyAccountAction.value>;
-const modelsModalTitle = computed(() => modelsModalSiteName.value ? `模型管理 · ${modelsModalSiteName.value}` : '模型管理');
-const activeSiteProbeRateLimit = computed(() => {
-  const siteId = modelsModalSiteId.value;
-  if (!siteId) return null;
-  return siteProbeRateLimits.value[siteId] || null;
-});
-const isCurrentSiteProbeBlocked = computed(() => Boolean(activeSiteProbeRateLimit.value?.blocked && currentProbeCooldownSeconds.value > 0));
-const modelsCooldownText = computed(() => {
-  if (!isCurrentSiteProbeBlocked.value) return '';
-  return `${currentProbeCooldownSeconds.value} 秒后可再试`;
-});
 const announcementsModalTitle = computed(() => {
   const siteName = announcementModalAccount.value?.site.name;
   return siteName ? `公益站公告 · ${siteName}` : '公益站公告';
@@ -1354,6 +1285,33 @@ function healthTagType(value: string): 'success' | 'warning' | 'error' | 'defaul
   if (value === 'abnormal') return 'warning';
   if (value === 'failed') return 'error';
   return 'default';
+}
+
+function healthBadgeClass(value: string): string {
+  if (value === 'normal') return 'is-success';
+  if (value === 'abnormal') return 'is-warning';
+  if (value === 'failed') return 'is-danger';
+  return 'is-muted';
+}
+
+/** 表格头像方块取站点名前两个字：中文取汉字，英文转大写。 */
+function accountAvatarText(name: string): string {
+  const value = (name || '').trim();
+  if (!value) return '--';
+  const chars = Array.from(value);
+  return /^[一-龥]/.test(value)
+    ? chars.slice(0, 2).join('')
+    : chars.slice(0, 2).join('').toUpperCase();
+}
+
+/** 账号副标题展示站点域名，无法解析时退回原始地址。 */
+function siteHostLabel(url: string): string {
+  if (!url) return '-';
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }
 
 function statusLabel(value: PublicCheckinStatus): string {
@@ -1470,107 +1428,10 @@ function isAccountActionLoading(accountId: number, action: PublicCheckinBusyActi
   return busyAccountId.value === accountId && busyAccountAction.value === action;
 }
 
-function resetModelsModalState(): void {
-  modelsLoading.value = false;
-  modelsModalAccountId.value = null;
-  modelsModalSiteId.value = null;
-  modelsModalSiteName.value = '';
-  modelProbeItems.value = [];
-  activeModelProbeName.value = '';
-  activeModelProbeLoading.value = false;
-  activeModelProbePanel.value = null;
-  modelProbeResults.value = {};
-  currentProbeCooldownSeconds.value = 0;
-  stopProbeCooldownTimer();
-}
-
-function isModelProbeLoading(model: string): boolean {
-  return activeModelProbeLoading.value && activeModelProbeName.value === model;
-}
-
-function isAnotherModelProbeRunning(model: string): boolean {
-  return isCurrentSiteProbeBlocked.value || (activeModelProbeLoading.value && activeModelProbeName.value !== model);
-}
-
-function modelRowClass(model: string): string {
-  const result = modelProbeResults.value[model];
-  if (!result) return 'is-idle';
-  return result.success ? 'is-success' : 'is-failed';
-}
-
-function toProbeRateLimit(input?: Partial<PublicCheckinProbeRateLimit> | null): PublicCheckinProbeRateLimit {
-  return {
-    windowSeconds: 60,
-    warningThreshold: 4,
-    blockedThreshold: 5,
-    usedCount: Number(input?.usedCount || 0),
-    remainingCount: Math.max(0, Number(input?.remainingCount ?? 4)),
-    retryAfterSeconds: Math.max(0, Number(input?.retryAfterSeconds || 0)),
-    shouldWarn: input?.shouldWarn === true,
-    blocked: input?.blocked === true
-  };
-}
-
-function stopProbeCooldownTimer(): void {
-  if (modelProbeCooldownTimer) {
-    clearInterval(modelProbeCooldownTimer);
-    modelProbeCooldownTimer = null;
-  }
-}
-
-function syncProbeCooldownClock(): void {
-  const rateLimit = activeSiteProbeRateLimit.value;
-  if (!rateLimit?.blocked || rateLimit.retryAfterSeconds <= 0) {
-    currentProbeCooldownSeconds.value = 0;
-    stopProbeCooldownTimer();
-    return;
-  }
-
-  currentProbeCooldownSeconds.value = rateLimit.retryAfterSeconds;
-  if (modelProbeCooldownTimer) {
-    return;
-  }
-
-  modelProbeCooldownTimer = setInterval(() => {
-    if (currentProbeCooldownSeconds.value <= 1) {
-      currentProbeCooldownSeconds.value = 0;
-      const siteId = modelsModalSiteId.value;
-      if (siteId && siteProbeRateLimits.value[siteId]) {
-        siteProbeRateLimits.value = {
-          ...siteProbeRateLimits.value,
-          [siteId]: {
-            ...siteProbeRateLimits.value[siteId],
-            blocked: false,
-            shouldWarn: false,
-            retryAfterSeconds: 0,
-            remainingCount: 4
-          }
-        };
-      }
-      stopProbeCooldownTimer();
-      return;
-    }
-    currentProbeCooldownSeconds.value -= 1;
-  }, 1000);
-}
-
-function applySiteProbeRateLimit(siteId: number | null, input?: Partial<PublicCheckinProbeRateLimit> | null): void {
-  if (!siteId || !input) {
-    syncProbeCooldownClock();
-    return;
-  }
-  siteProbeRateLimits.value = {
-    ...siteProbeRateLimits.value,
-    [siteId]: toProbeRateLimit(input)
-  };
-  syncProbeCooldownClock();
-}
-
 function resetAccountForm(): void {
   accountForm.siteName = '';
   accountForm.siteUrl = '';
   accountForm.key = '';
-  accountForm.apiKey = '';
   accountForm.platformUserId = '';
   accountForm.checkinEnabled = true;
   accountForm.useProxy = true;
@@ -2121,7 +1982,6 @@ async function openEditModal(row: PublicCheckinAccount): Promise<void> {
   accountForm.checkinEnabled = row.checkinEnabled;
   accountForm.useProxy = row.useProxy;
   accountForm.key = '';
-  accountForm.apiKey = '';
   accountForm.platformUserId = '';
   accountModalVisible.value = true;
   try {
@@ -2134,7 +1994,6 @@ async function openEditModal(row: PublicCheckinAccount): Promise<void> {
         password: credential.credential.password || ''
       });
     }
-    accountForm.apiKey = credential.apiKey || '';
     accountForm.platformUserId = credential.credential.platformUserId ? String(credential.credential.platformUserId) : '';
   } catch (error) {
     handleApiError(error);
@@ -2152,113 +2011,6 @@ async function submitAccount(): Promise<void> {
     if (ok) accountModalVisible.value = false;
   } catch (error) {
     message.error(error instanceof Error ? error.message : '保存失败');
-  }
-}
-
-async function openModelsModal(account: PublicCheckinAccount): Promise<void> {
-  if (!account.hasApiKey) {
-    message.warning(`请先在“${account.site.name}”账号的编辑弹窗里配置 API Key`);
-    return;
-  }
-
-  resetModelsModalState();
-  const requestedAccountId = account.id;
-  modelsModalAccountId.value = account.id;
-  modelsModalSiteId.value = account.siteId;
-  modelsModalSiteName.value = account.site.name;
-  modelsModalVisible.value = true;
-  modelsLoading.value = true;
-
-  try {
-    const result = await testAccountModels(account.id);
-    if (modelsModalAccountId.value !== requestedAccountId || !modelsModalVisible.value) {
-      return;
-    }
-    modelsModalSiteName.value = result.siteName;
-    modelProbeItems.value = result.items;
-    applySiteProbeRateLimit(account.siteId, toProbeRateLimit(result.probeRateLimit));
-  } catch (error) {
-    if (modelsModalAccountId.value === requestedAccountId) {
-      modelsModalVisible.value = false;
-    }
-    handleApiError(error);
-  } finally {
-    if (modelsModalAccountId.value === requestedAccountId || !modelsModalVisible.value) {
-      modelsLoading.value = false;
-    }
-  }
-}
-
-async function runModelProbe(model: string): Promise<void> {
-  if (!modelsModalAccountId.value || activeModelProbeLoading.value || isCurrentSiteProbeBlocked.value) {
-    return;
-  }
-
-  const currentAccountId = modelsModalAccountId.value;
-  const currentSiteId = modelsModalSiteId.value;
-  activeModelProbeName.value = model;
-  activeModelProbeLoading.value = true;
-  activeModelProbePanel.value = {
-    accountId: currentAccountId,
-    siteName: modelsModalSiteName.value,
-    model,
-    success: false,
-    prompt: '你会什么？',
-    responseText: null,
-    errorMessage: '',
-    latencyMs: 0,
-    checkedAt: 0,
-    probeRateLimit: activeSiteProbeRateLimit.value || toProbeRateLimit()
-  };
-
-  try {
-    const result = await api.probePublicCheckinModel(currentAccountId, { model });
-    if (modelsModalAccountId.value !== currentAccountId || activeModelProbeName.value !== model || !modelsModalVisible.value) {
-      return;
-    }
-    const normalizedResult: PublicCheckinSingleModelProbeResponse = {
-      ...result,
-      probeRateLimit: toProbeRateLimit(result.probeRateLimit)
-    };
-    applySiteProbeRateLimit(currentSiteId, normalizedResult.probeRateLimit);
-    modelProbeResults.value = {
-      ...modelProbeResults.value,
-      [model]: normalizedResult
-    };
-    activeModelProbePanel.value = normalizedResult;
-    if (normalizedResult.probeRateLimit.shouldWarn) {
-      message.warning(`同一站点 1 分钟内已达到第 4 次检测，${normalizedResult.probeRateLimit.retryAfterSeconds} 秒后可再试`);
-    }
-  } catch (error) {
-    if (modelsModalAccountId.value !== currentAccountId || activeModelProbeName.value !== model || !modelsModalVisible.value) {
-      return;
-    }
-    if (error instanceof PublicCheckinProbeRateLimitError) {
-      applySiteProbeRateLimit(currentSiteId, error.probeRateLimit);
-      message.error(error.message);
-      return;
-    }
-    const failureResult: PublicCheckinSingleModelProbeResponse = {
-      accountId: currentAccountId,
-      siteName: modelsModalSiteName.value,
-      model,
-      success: false,
-      prompt: '你会什么？',
-      responseText: null,
-      errorMessage: toErrorMessage(error, '检测失败'),
-      latencyMs: 0,
-      checkedAt: Math.floor(Date.now() / 1000),
-      probeRateLimit: activeSiteProbeRateLimit.value || toProbeRateLimit()
-    };
-    modelProbeResults.value = {
-      ...modelProbeResults.value,
-      [model]: failureResult
-    };
-    activeModelProbePanel.value = failureResult;
-  } finally {
-    if (activeModelProbeName.value === model) {
-      activeModelProbeLoading.value = false;
-    }
   }
 }
 
@@ -2301,21 +2053,6 @@ async function openLogModal(): Promise<void> {
   logModalVisible.value = true;
   await refreshLogs();
 }
-
-function closeModelsModal(): void {
-  modelsModalVisible.value = false;
-  resetModelsModalState();
-}
-
-watch(modelsModalVisible, (visible) => {
-  if (!visible) {
-    resetModelsModalState();
-  }
-});
-
-watch(activeSiteProbeRateLimit, () => {
-  syncProbeCooldownClock();
-});
 
 async function loadAnnouncementsFromStore(account: PublicCheckinAccount, sessionId: number, showLoading: boolean): Promise<void> {
   if (showLoading) {
@@ -2535,23 +2272,147 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (scheduleStatusTimer) clearInterval(scheduleStatusTimer);
-  stopProbeCooldownTimer();
 });
 </script>
 
 <style scoped>
+/* 所有签到页弹窗统一圆角，避免各弹窗 inline 圆角不一致 */
+:global(.n-card.public-checkin-modal) {
+  border-radius: 16px !important;
+}
+
 :global(.settings-modal .n-card-content) {
   min-height: 0;
+  padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-top: 16px;
 }
 :global(.settings-modal .n-card-header),
 :global(.settings-modal .n-card__footer) {
   flex-shrink: 0;
 }
-.settings-form :deep(.n-form-item-feedback--error) {
-  color: var(--n-feedback-text-color-error, #d03050);
+
+:global(.settings-modal .n-card-header) {
+  padding: 14px 24px;
+}
+
+.panel-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-modal-icon {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.panel-modal-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.panel-modal-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.panel-modal-titles strong {
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.panel-modal-titles small {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.settings-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 24px;
+  border-bottom: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-banner svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* naive-ui 的 .n-form 默认 flex 布局，这里显式覆盖成两列网格 */
+.settings-form {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 24px 18px;
+}
+
+@media (max-width: 720px) {
+  .settings-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-form :deep(.n-form-item) {
+  margin-bottom: 12px;
+}
+
+.settings-form :deep(.n-form-item:last-child) {
+  margin-bottom: 0;
+}
+
+.settings-form :deep(.n-input),
+.settings-form :deep(.n-base-selection) {
+  --n-height: 36px;
+}
+
+.form-section {
+  padding: 14px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.form-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.form-section-title svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #4f46e5;
+}
+
+.form-hint {
+  margin: 8px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .schedule-fields {
@@ -2559,20 +2420,91 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.schedule-note {
-  margin: 0 0 16px;
-  color: var(--n-text-color, #475569);
-  line-height: 1.6;
+
+.schedule-fields :deep(.n-form-item) {
+  margin-bottom: 0;
 }
+
 .schedule-status {
   padding: 12px 16px;
-  border: 1px solid var(--n-border-color, #e2e8f0);
-  border-radius: 8px;
-  line-height: 1.8;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
 }
+
+.schedule-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.schedule-status-header strong {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.status-tag {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.schedule-status-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.schedule-status-body span {
+  white-space: nowrap;
+}
+
+.schedule-status-empty {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.settings-form :deep(.n-form-item-feedback--error) {
+  color: var(--n-feedback-text-color-error, #d03050);
+}
+
+/* 主按钮统一为页面主色，避免与 naive-ui 默认绿色混用 */
+:global(.public-checkin-modal .n-button--primary-type) {
+  --n-color: #4f46e5 !important;
+  --n-color-hover: #4338ca !important;
+  --n-color-pressed: #3730a3 !important;
+  --n-color-focus: #4338ca !important;
+  --n-border: 1px solid #4f46e5 !important;
+  --n-border-hover: 1px solid #4338ca !important;
+  --n-border-pressed: 1px solid #3730a3 !important;
+  --n-border-focus: 1px solid #4338ca !important;
+  --n-text-color: #ffffff !important;
+  --n-text-color-hover: #ffffff !important;
+  --n-text-color-pressed: #ffffff !important;
+  --n-text-color-focus: #ffffff !important;
+}
+
 @media (max-width: 480px) {
-  .schedule-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .schedule-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .form-section {
+    padding: 14px;
+  }
 }
+
 :global(.console-main-flat:has(.public-checkin-page) .console-topbar-flat) {
   min-height: 82px;
   padding: 0 24px;
@@ -2591,6 +2523,9 @@ onBeforeUnmount(() => {
 
 .public-checkin-page {
   display: flex;
+  /* 超宽屏下限制内容区最大宽度并居中，避免列宽被无限拉伸出现大片空白 */
+  max-width: 1240px;
+  margin-inline: auto;
   flex-direction: column;
   gap: 32px;
 }
@@ -2663,14 +2598,14 @@ onBeforeUnmount(() => {
 
 .checkin-panel :deep(.btn-checkin) {
   min-width: 80px;
-  --n-color: #10b981 !important;
-  --n-color-hover: #059669 !important;
-  --n-color-pressed: #047857 !important;
-  --n-color-focus: #059669 !important;
-  --n-border: 1px solid #10b981 !important;
-  --n-border-hover: 1px solid #059669 !important;
-  --n-border-pressed: 1px solid #047857 !important;
-  --n-border-focus: 1px solid #059669 !important;
+  --n-color: #ffffff !important;
+  --n-color-hover: #f8fafc !important;
+  --n-color-pressed: #f1f5f9 !important;
+  --n-text-color: #0f172a !important;
+  --n-text-color-hover: #0f172a !important;
+  --n-border: 1px solid #cbd5e1 !important;
+  --n-border-hover: 1px solid #94a3b8 !important;
+  --n-border-pressed: 1px solid #94a3b8 !important;
 }
 
 .checkin-panel :deep(.btn-soft),
@@ -2691,87 +2626,101 @@ onBeforeUnmount(() => {
 
 .accounts-table {
   width: 100%;
-  min-width: 1240px;
-  table-layout: fixed;
+  min-width: 984px;
+  table-layout: auto;
   border-collapse: collapse;
   text-align: left;
 }
 
 .accounts-table thead tr {
-  border-bottom: 1px solid #e5e7eb;
-  background: rgba(249, 250, 251, 0.5);
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
 }
 
 .accounts-table th {
-  padding: 12px 24px;
+  padding: 12px 18px;
   color: #64748b;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  line-height: 20px;
-  letter-spacing: 0;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
   white-space: nowrap;
 }
 
-.accounts-table .col-site {
-  width: 168px;
+.accounts-table .col-account {
+  width: auto;
 }
 
-.accounts-table .col-balance {
-  width: 132px;
+.accounts-table .col-asset {
+  width: 128px;
 }
 
 .accounts-table .col-switch {
-  width: 126px;
+  width: 100px;
 }
 
 .accounts-table .col-status {
-  width: 168px;
+  width: 136px;
 }
 
-/* 该列公益站行放公告按钮，GLaDOS 行放订阅链接，需要容纳截断后的地址与复制按钮。 */
-.accounts-table .col-announcement {
-  width: 200px;
+.accounts-table .col-notice {
+  width: 158px;
 }
 
 .accounts-table .col-actions {
-  width: 384px;
+  width: 282px;
 }
 
-.accounts-table th:last-child {
-  text-align: left;
+.accounts-table th:last-child,
+.accounts-table td:last-child {
+  text-align: right;
+}
+
+/* 宽屏下让各列同步舒展，避免余量全部堆在账号信息列内部 */
+@media (min-width: 1400px) {
+  .accounts-table .col-asset {
+    width: 160px;
+  }
+
+  .accounts-table .col-switch {
+    width: 128px;
+  }
+
+  .accounts-table .col-status {
+    width: 168px;
+  }
+
+  .accounts-table .col-notice {
+    width: 200px;
+  }
+
+  .accounts-table .col-actions {
+    width: 320px;
+  }
+
+  .accounts-table th {
+    padding: 12px 20px;
+  }
+
+  .accounts-table td {
+    padding: 12px 20px;
+  }
 }
 
 .accounts-table tbody tr {
-  border-bottom: 1px solid #f3f4f6;
-  transition: background-color 0.2s ease;
+  border-bottom: 1px solid #f1f5f9;
+  transition: background-color 0.18s ease;
 }
 
 .accounts-table tbody tr:hover {
-  background: rgba(249, 250, 251, 0.5);
+  background: #fafafa;
 }
 
 .accounts-table td {
-  padding: 16px 24px;
+  height: 68px;
+  padding: 12px 18px;
   color: #0f172a;
   font-size: var(--text-sm);
-  line-height: var(--leading-body);
   vertical-align: middle;
-}
-
-.accounts-table th:nth-child(5),
-.accounts-table td:nth-child(5) {
-  padding-left: 4px;
-  padding-right: 8px;
-}
-
-.accounts-table th:nth-child(4),
-.accounts-table td:nth-child(4) {
-  padding-right: 8px;
-}
-
-.accounts-table td:last-child {
-  text-align: left;
 }
 
 .table-empty {
@@ -2783,199 +2732,277 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
 }
 
-.account-site-cell {
+.account-cell {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
-.account-site-cell .account-site-link {
-  min-width: 0;
-}
-
-.account-site-cell .glados-summary-mark {
+.row-avatar {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
-  margin-left: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
-.account-site-link {
-  display: inline-block;
-  max-width: 100%;
+.row-avatar.is-glados {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.row-avatar.is-dian115 {
+  border-color: #e9d5ff;
+  background: #f3e8ff;
+  color: #7e22ce;
+}
+
+.row-avatar.is-pokemon {
+  border-color: #cffafe;
+  background: #ecfeff;
+  color: #0e7490;
+}
+
+.account-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-name {
   overflow: hidden;
   color: #0f172a;
   font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
+  font-weight: 600;
   text-overflow: ellipsis;
-  text-decoration: none;
   white-space: nowrap;
-  transition: color 0.2s ease;
 }
 
-.account-site-link:hover,
-.account-site-link:focus-visible {
+.account-name--link {
+  text-decoration: none;
+  transition: color 0.18s ease;
+}
+
+.account-name--link:hover,
+.account-name--link:focus-visible {
   color: #4f46e5;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.account-site-link:focus-visible {
-  border-radius: 4px;
-  outline: 2px solid rgba(79, 70, 229, 0.28);
-  outline-offset: 2px;
-}
-
-.account-balance-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.account-balance-cell strong {
-  display: block;
-  max-width: 100%;
+.account-sub {
   overflow: hidden;
-  color: #374151;
-  font-family: var(--font-number);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-heavy);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: 'tnum' 1, 'lnum' 1;
-  line-height: 20px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.account-balance-cell__points-line {
+.asset-cell {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+}
+
+.asset-main {
+  display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
 }
 
-.account-balance-cell__daily {
-  color: #9ca3af;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  line-height: 16px;
+.asset-main strong {
+  color: #0f172a;
+  font-family: var(--font-number);
+  font-size: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.account-balance-cell__daily.is-reward {
+.asset-unit {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.asset-delta {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.asset-delta.is-up,
+.asset-delta.is-reward {
   color: #16a34a;
 }
 
-.account-balance-cell__daily.is-usage {
+.asset-delta.is-down,
+.asset-delta.is-usage {
   color: #dc2626;
 }
 
-.auto-checkin-badge {
-  display: inline-flex;
-  min-width: 52px;
-  height: 26px;
+.asset-sub {
+  overflow: hidden;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-empty {
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.status-cell {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  line-height: 1;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.auto-checkin-badge.is-on {
-  background: #dcfce7;
-  color: #15803d;
+.status-badge .dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
 }
 
-.auto-checkin-badge.is-off {
+.status-badge.is-success {
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.status-badge.is-success .dot {
+  background: #22c55e;
+}
+
+.status-badge.is-warning {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.status-badge.is-warning .dot {
+  background: #f59e0b;
+}
+
+.status-badge.is-danger {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.status-badge.is-danger .dot {
+  background: #ef4444;
+}
+
+.status-badge.is-muted {
   background: #f1f5f9;
   color: #64748b;
 }
 
-.account-status-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+.status-badge.is-muted .dot {
+  background: #94a3b8;
 }
 
-.announcement-cell {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  transform: translateX(-20px);
-}
-
-.announcement-cell :deep(.announcement-pill) {
-  min-width: 84px;
-  height: 36px;
-  padding: 0 10px !important;
-  border-radius: 999px;
-  --n-color: rgba(238, 242, 255, 0.96) !important;
-  --n-color-hover: #e0e7ff !important;
-  --n-color-pressed: #c7d2fe !important;
-  --n-color-focus: #e0e7ff !important;
-  --n-text-color: #3730a3 !important;
-  --n-text-color-hover: #312e81 !important;
-  --n-border: 1px solid rgba(99, 102, 241, 0.2) !important;
-  --n-border-hover: 1px solid rgba(99, 102, 241, 0.28) !important;
-  --n-border-pressed: 1px solid rgba(99, 102, 241, 0.32) !important;
-  --n-border-focus: 1px solid rgba(99, 102, 241, 0.32) !important;
-  box-shadow: 0 8px 18px rgba(79, 70, 229, 0.08);
-  backdrop-filter: blur(12px);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-.announcement-cell :deep(.announcement-pill .n-button__content) {
-  gap: 6px;
-}
-
-.announcement-cell :deep(.announcement-pill:not(.n-button--disabled):hover) {
-  transform: translateY(-1px);
-  box-shadow: 0 12px 24px rgba(79, 70, 229, 0.12);
-}
-
-.announcement-cell :deep(.announcement-pill.has-unread) {
-  --n-color: rgba(255, 247, 237, 0.96) !important;
-  --n-color-hover: #ffedd5 !important;
-  --n-color-pressed: #fed7aa !important;
-  --n-color-focus: #ffedd5 !important;
-  --n-text-color: #9a3412 !important;
-  --n-text-color-hover: #7c2d12 !important;
-  --n-border: 1px solid rgba(249, 115, 22, 0.22) !important;
-  --n-border-hover: 1px solid rgba(249, 115, 22, 0.32) !important;
-  --n-border-pressed: 1px solid rgba(249, 115, 22, 0.38) !important;
-  --n-border-focus: 1px solid rgba(249, 115, 22, 0.38) !important;
-  box-shadow: 0 12px 24px rgba(249, 115, 22, 0.12);
-}
-
-.announcement-pill__label {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
-  letter-spacing: 0.01em;
-}
-
-.announcement-pill__hint {
-  color: inherit;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  opacity: 0.78;
-}
-
-.announcement-pill__badge {
+.tip-icon {
   display: inline-flex;
-  min-width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #fb923c, #f97316);
-  color: #ffffff;
+  border-radius: 50%;
+  background: #fef2f2;
+  color: #ef4444;
   font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-  box-shadow: 0 8px 16px rgba(249, 115, 22, 0.24);
+  font-weight: 700;
+  cursor: help;
+}
+
+.link-copy-btn {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.link-copy-btn:hover {
+  border-color: #cbd5e1;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.link-copy-btn svg,
+.notice-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.notice-btn {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid #fef3c7;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.notice-btn:hover:not(:disabled) {
+  border-color: #fde68a;
+  background: #fef3c7;
+}
+
+.notice-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.notice-btn.has-unread {
+  border-color: #fcd34d;
+  background: #fef9c3;
+  color: #92400e;
 }
 
 .muted-small {
@@ -2994,53 +3021,68 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.account-actions {
-  display: inline-flex;
+.action-group {
+  display: flex;
   flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 6px;
-  white-space: nowrap;
+  justify-content: flex-end;
+  gap: 5px;
 }
 
-.account-actions :deep(.row-btn) {
+.action-group :deep(.row-btn) {
   position: relative;
-  height: 32px;
-  min-width: 48px;
-  padding: 0 8px !important;
-  border: 0 !important;
+  height: 28px;
+  min-width: 40px;
+  padding: 0 7px !important;
+  border: 1px solid #e2e8f0 !important;
   border-radius: 6px;
+  background: #ffffff !important;
   box-shadow: none !important;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  transition: background-color 0.22s ease, color 0.22s ease, transform 0.18s ease, box-shadow 0.22s ease;
+  color: #334155 !important;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
-.account-actions :deep(.row-btn:not(.n-button--disabled):hover) {
-  transform: translateY(-1px);
+.action-group :deep(.row-btn:not(.n-button--disabled):hover) {
+  border-color: #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #0f172a !important;
 }
 
-.account-actions :deep(.row-btn:not(.n-button--disabled):focus-visible) {
+.action-group :deep(.row-btn:not(.n-button--disabled):focus-visible) {
   outline: 2px solid rgba(79, 70, 229, 0.18);
   outline-offset: 2px;
 }
 
-.account-actions :deep(.row-btn .n-button__content) {
+.action-group :deep(.row-btn.is-danger) {
+  border-color: #fee2e2 !important;
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+}
+
+.action-group :deep(.row-btn.is-danger:not(.n-button--disabled):hover) {
+  border-color: #fecaca !important;
+  background: #fee2e2 !important;
+  color: #b91c1c !important;
+}
+
+.action-group :deep(.row-btn .n-button__content) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.account-actions :deep(.row-btn .row-btn-label) {
+.action-group :deep(.row-btn .row-btn-label) {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-.account-actions :deep(.row-btn.is-loading-pretty .row-btn-label) {
+.action-group :deep(.row-btn.is-loading-pretty .row-btn-label) {
   opacity: 0;
   transform: translateY(3px);
 }
 
 /* 让 loading 图标层铺满整个按钮，绕开 naive-ui 给图标槽写死的 18px 尺寸 */
-.account-actions :deep(.row-btn.is-loading-pretty .n-button__icon) {
+.action-group :deep(.row-btn.is-loading-pretty .n-button__icon) {
   position: absolute;
   inset: 0;
   width: 100% !important;
@@ -3053,7 +3095,7 @@ onBeforeUnmount(() => {
 }
 
 /* naive-ui 的图标插槽自带绝对定位与 18px 尺寸，重置成居中的静态块 */
-.account-actions :deep(.row-btn.is-loading-pretty .n-button__icon .n-icon-slot) {
+.action-group :deep(.row-btn.is-loading-pretty .n-button__icon .n-icon-slot) {
   position: static !important;
   left: auto !important;
   top: auto !important;
@@ -3065,9 +3107,9 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading),
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__transition-wrapper),
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container) {
+.action-group :deep(.row-btn.is-loading-pretty .n-base-loading),
+.action-group :deep(.row-btn.is-loading-pretty .n-base-loading__transition-wrapper),
+.action-group :deep(.row-btn.is-loading-pretty .n-base-loading__container) {
   width: 14px;
   height: 14px;
   display: flex;
@@ -3075,82 +3117,24 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__icon) {
+.action-group :deep(.row-btn.is-loading-pretty .n-base-loading__icon) {
   width: 14px;
   height: 14px;
 }
 
-.account-actions :deep(.row-btn.n-button--disabled) {
-  opacity: 0.7;
-}
-
-.account-actions :deep(.row-btn-blue) {
-  background: #eef2ff !important;
-  color: #4f46e5 !important;
-}
-
-.account-actions :deep(.row-btn-blue:hover) {
-  background: #e0e7ff !important;
-  color: #3730a3 !important;
-  box-shadow: 0 8px 18px rgba(79, 70, 229, 0.12);
-}
-
-.account-actions :deep(.row-btn-green) {
-  background: #10b981 !important;
-  color: #ffffff !important;
-}
-
-.account-actions :deep(.row-btn-green:hover) {
-  background: #059669 !important;
-  box-shadow: 0 8px 18px rgba(16, 185, 129, 0.16);
-}
-
-.account-actions :deep(.row-btn-violet) {
-  background: #f3e8ff !important;
-  color: #7c3aed !important;
-}
-
-.account-actions :deep(.row-btn-violet:hover) {
-  background: #ede9fe !important;
-  color: #6d28d9 !important;
-  box-shadow: 0 8px 18px rgba(124, 58, 237, 0.14);
-}
-
-.account-actions :deep(.row-btn-gray) {
-  background: #f3f4f6 !important;
-  color: #4b5563 !important;
-}
-
-.account-actions :deep(.row-btn-gray:hover) {
-  background: #e5e7eb !important;
-  color: #111827 !important;
-  box-shadow: 0 8px 18px rgba(148, 163, 184, 0.12);
-}
-
-.account-actions :deep(.row-btn-red) {
-  background: #fef2f2 !important;
-  color: #ef4444 !important;
-}
-
-.account-actions :deep(.row-btn-red:hover) {
-  background: #fee2e2 !important;
-  color: #b91c1c !important;
-  box-shadow: 0 8px 18px rgba(239, 68, 68, 0.12);
+.action-group :deep(.row-btn.n-button--disabled) {
+  opacity: 0.65;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .account-actions :deep(.row-btn),
-  .account-actions :deep(.row-btn .row-btn-label) {
+  .action-group :deep(.row-btn),
+  .action-group :deep(.row-btn .row-btn-label) {
     transition: none;
     animation: none;
   }
 
-  .account-actions :deep(.row-btn.is-loading-pretty .row-btn-label) {
+  .action-group :deep(.row-btn.is-loading-pretty .row-btn-label) {
     opacity: 0;
-    transform: none;
-  }
-
-  .account-actions :deep(.row-btn:not(.n-button--disabled):hover) {
     transform: none;
   }
 }
@@ -3176,12 +3160,6 @@ onBeforeUnmount(() => {
   background: #4f46e5 !important;
   color: #ffffff !important;
   border-color: #4f46e5 !important;
-}
-
-.models-modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 
 .announcements-panel {
@@ -3258,7 +3236,17 @@ onBeforeUnmount(() => {
   background:
     linear-gradient(90deg, rgba(226, 232, 240, 0.72) 22%, rgba(248, 250, 252, 0.98) 50%, rgba(226, 232, 240, 0.72) 78%);
   background-size: 200% 100%;
-  animation: models-skeleton-shimmer 1.2s linear infinite;
+  animation: skeleton-shimmer 1.2s linear infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 .announcement-state {
@@ -3515,206 +3503,6 @@ onBeforeUnmount(() => {
   line-height: 1.58;
 }
 
-.models-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #64748b;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
-
-.models-summary-loading {
-  color: #7c3aed;
-}
-
-.models-summary-cooldown {
-  color: #b45309;
-}
-
-.models-loading-list,
-.models-list {
-  display: flex;
-  max-height: min(56vh, 520px);
-  flex-direction: column;
-  gap: 10px;
-  overflow: auto;
-}
-
-.model-skeleton-row {
-  height: 50px;
-  border-radius: 10px;
-  background:
-    linear-gradient(90deg, rgba(226, 232, 240, 0.7) 25%, rgba(241, 245, 249, 0.96) 50%, rgba(226, 232, 240, 0.7) 75%);
-  background-size: 200% 100%;
-  animation: models-skeleton-shimmer 1.2s linear infinite;
-}
-
-.model-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.model-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #ffffff;
-  padding: 14px 16px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease;
-}
-
-.model-row:hover {
-  transform: translateY(-1px);
-}
-
-.model-row.is-success {
-  border-color: #dcfce7;
-  box-shadow: 0 10px 18px rgba(16, 185, 129, 0.08);
-}
-
-.model-row.is-failed {
-  border-color: #fecaca;
-  box-shadow: 0 10px 18px rgba(239, 68, 68, 0.08);
-}
-
-.model-row-main {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 12px;
-}
-
-.model-row-indicator {
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: currentColor;
-  flex-shrink: 0;
-}
-
-.model-row.is-success .model-row-indicator {
-  color: #10b981;
-}
-
-.model-row.is-failed .model-row-indicator {
-  color: #ef4444;
-}
-
-.model-row.is-idle .model-row-indicator {
-  color: #94a3b8;
-}
-
-.model-row-name {
-  overflow: hidden;
-  color: #0f172a;
-  font-family: var(--font-number);
-  font-size: 15px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.model-probe-status {
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.model-probe-status.is-success {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.model-probe-status.is-failed {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.model-probe-panel {
-  border-radius: 14px;
-  background: #101828;
-  padding: 16px;
-  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.12);
-}
-
-.model-probe-log {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: #dbeafe;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.model-probe-line {
-  color: #cbd5e1;
-}
-
-.model-probe-line.is-muted {
-  color: #94a3b8;
-}
-
-.model-probe-label {
-  color: #93c5fd;
-}
-
-.model-probe-value {
-  color: #f8fafc;
-}
-
-.model-probe-response {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: #86efac;
-}
-
-.model-probe-divider {
-  border-top: 1px solid rgba(148, 163, 184, 0.18);
-  margin-top: 4px;
-  padding-top: 4px;
-}
-
-.model-probe-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-weight: 700;
-}
-
-.model-probe-footer.is-success {
-  color: #4ade80;
-}
-
-.model-probe-footer.is-failed {
-  color: #fca5a5;
-}
-
-@keyframes models-skeleton-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-
-  100% {
-    background-position: -200% 0;
-  }
-}
-
 .account-form {
   display: flex;
   flex-direction: column;
@@ -3730,6 +3518,14 @@ onBeforeUnmount(() => {
 .designed-form :deep(.n-form-item) {
   --n-label-height: 22px;
   --n-feedback-height: 18px;
+}
+
+.account-form :deep(.n-form-item) {
+  margin-bottom: 16px;
+}
+
+.account-form :deep(.n-form-item:last-child) {
+  margin-bottom: 0;
 }
 
 .designed-form :deep(.n-form-item-label) {
@@ -3814,12 +3610,12 @@ onBeforeUnmount(() => {
 .log-filters :deep(.n-base-selection),
 .log-filters :deep(.n-input),
 .log-filters :deep(.n-button) {
-  --n-height: 34px !important;
-  --n-border-radius: 6px !important;
+  --n-height: 36px !important;
+  --n-border-radius: 8px !important;
 }
 
 .log-table :deep(.n-data-table-th) {
-  padding: 10px 14px !important;
+  padding: 12px 16px !important;
   background: rgba(249, 250, 251, 0.5);
   color: #64748b;
   font-size: var(--text-xs);
@@ -3827,7 +3623,7 @@ onBeforeUnmount(() => {
 }
 
 .log-table :deep(.n-data-table-td) {
-  padding: 11px 14px !important;
+  padding: 14px 16px !important;
   color: #0f172a;
   font-size: var(--text-sm);
 }
@@ -4019,12 +3815,12 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.account-actions :deep(.pokemon-renew-btn) {
-  --n-color: #6f55d9 !important;
-  --n-color-hover: #6046ce !important;
-  --n-color-pressed: #553db9 !important;
-  --n-border: 1px solid #6f55d9 !important;
-  --n-border-hover: 1px solid #6046ce !important;
+.action-group :deep(.pokemon-renew-btn) {
+  --n-color: #4f46e5 !important;
+  --n-color-hover: #4338ca !important;
+  --n-color-pressed: #3730a3 !important;
+  --n-border: 1px solid #4f46e5 !important;
+  --n-border-hover: 1px solid #4338ca !important;
   min-width: 62px;
 }
 
@@ -4033,11 +3829,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  margin-bottom: 18px;
-  padding: 12px 14px;
-  border: 1px solid #e4e8f1;
-  border-radius: 10px;
-  background: #f8f9fc;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
 }
 
 .account-kind-switch > div {
@@ -4046,13 +3842,14 @@ onBeforeUnmount(() => {
 }
 
 .account-kind-switch strong {
-  color: #20283b;
-  font-size: 13px;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .account-kind-switch span {
-  color: #7b8496;
-  font-size: 11px;
+  color: #94a3b8;
+  font-size: 12px;
 }
 
 .account-kind-select {

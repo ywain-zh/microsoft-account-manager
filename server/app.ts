@@ -14,7 +14,6 @@ import {
   getSystemBackupJob,
   startSystemBackup
 } from './runtime/system-backup.js';
-import { registerLinuxDoMailRoutes } from './runtime/linuxdo-mail.js';
 import { registerNotificationRoutes } from './runtime/notifications.js';
 import { registerPublicCheckinRoutes } from './runtime/public-checkin.js';
 import { registerPokemonRenewalRoutes } from './runtime/pokemon-renewal.js';
@@ -696,7 +695,6 @@ registerPokemonRenewalRoutes(app);
 registerGladosCheckinRoutes(app);
 registerDian115CheckinRoutes(app);
 registerNotificationRoutes(app);
-registerLinuxDoMailRoutes(app);
 
 
 app.get('/auth/microsoft', async (c) => {

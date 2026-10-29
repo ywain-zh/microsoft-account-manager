@@ -16,11 +16,6 @@ import type {
   ExternalApiConfig,
   IngestConfig,
   ImportResult,
-  LinuxDoMailConfig,
-  LinuxDoMailConnectionTestResponse,
-  LinuxDoMailMessagesResponse,
-  LinuxDoMailSendPayload,
-  LinuxDoMailSendResponse,
   MailFetchMode,
   NotificationConfig,
   NotificationTestResult,
@@ -44,10 +39,6 @@ import type {
   PublicCheckinBalanceResult,
   PublicCheckinBatchResult,
   PublicCheckinLogResponse,
-  PublicCheckinModelProbeResponse,
-  PublicCheckinProbeRateLimit,
-  PublicCheckinSingleModelProbeRequest,
-  PublicCheckinSingleModelProbeResponse,
   PublicCheckinSettings,
   PublicCheckinSite,
   PublicCheckinStats,
@@ -66,10 +57,6 @@ interface ApiError {
   message?: string;
 }
 
-interface PublicCheckinModelProbeApiError extends ApiError {
-  probeRateLimit?: PublicCheckinProbeRateLimit;
-}
-
 interface DownloadResponse {
   blob: Blob;
   filename: string;
@@ -79,16 +66,6 @@ export class UnauthorizedError extends Error {
   constructor(message = '未登录或登录已过期') {
     super(message);
     this.name = 'UnauthorizedError';
-  }
-}
-
-export class PublicCheckinProbeRateLimitError extends Error {
-  probeRateLimit: PublicCheckinProbeRateLimit;
-
-  constructor(message: string, probeRateLimit: PublicCheckinProbeRateLimit) {
-    super(message);
-    this.name = 'PublicCheckinProbeRateLimitError';
-    this.probeRateLimit = probeRateLimit;
   }
 }
 
@@ -109,36 +86,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const message = payload.message ?? `请求失败 (${response.status})`;
     if (response.status === 401) {
       throw new UnauthorizedError(message);
-    }
-    throw new Error(message);
-  }
-
-  return payload;
-}
-
-async function requestPublicCheckinModelProbe(
-  path: string,
-  init: RequestInit = {}
-): Promise<PublicCheckinSingleModelProbeResponse> {
-  const headers = new Headers(init.headers);
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const response = await fetch(path, {
-    ...init,
-    headers,
-    credentials: 'same-origin'
-  });
-
-  const payload = (await response.json().catch(() => ({}))) as PublicCheckinSingleModelProbeResponse & PublicCheckinModelProbeApiError;
-  if (!response.ok) {
-    const message = payload.message ?? `请求失败 (${response.status})`;
-    if (response.status === 401) {
-      throw new UnauthorizedError(message);
-    }
-    if (response.status === 429 && payload.probeRateLimit) {
-      throw new PublicCheckinProbeRateLimitError(message, payload.probeRateLimit);
     }
     throw new Error(message);
   }
@@ -485,42 +432,6 @@ export const api = {
     });
   },
 
-  getLinuxDoMailConfig(): Promise<{ item: LinuxDoMailConfig }> {
-    return request<{ item: LinuxDoMailConfig }>('/api/linuxdo-mail/config');
-  },
-
-  updateLinuxDoMailConfig(payload: LinuxDoMailConfig): Promise<{ item: LinuxDoMailConfig }> {
-    return request<{ item: LinuxDoMailConfig }>('/api/linuxdo-mail/config', {
-      method: 'PUT',
-      body: JSON.stringify(payload)
-    });
-  },
-
-  testLinuxDoMailConnection(payload?: LinuxDoMailConfig): Promise<LinuxDoMailConnectionTestResponse> {
-    return request<LinuxDoMailConnectionTestResponse>('/api/linuxdo-mail/test-connection', {
-      method: 'POST',
-      body: JSON.stringify(payload ?? {})
-    });
-  },
-
-  getLinuxDoMailMessages(limit = 30): Promise<LinuxDoMailMessagesResponse> {
-    return request<LinuxDoMailMessagesResponse>(`/api/linuxdo-mail/messages${buildQuery({ limit })}`);
-  },
-
-  markLinuxDoMailMessageAsRead(messageId: string): Promise<{ ok: true }> {
-    return request<{ ok: true }>('/api/linuxdo-mail/messages/read', {
-      method: 'POST',
-      body: JSON.stringify({ messageId })
-    });
-  },
-
-  sendLinuxDoMail(payload: LinuxDoMailSendPayload): Promise<LinuxDoMailSendResponse> {
-    return request<LinuxDoMailSendResponse>('/api/linuxdo-mail/send', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  },
-
   listPublicCheckinAccounts(): Promise<PublicCheckinAccount[]> {
     return request<PublicCheckinAccount[]>('/api/public-checkin/accounts');
   },
@@ -562,19 +473,6 @@ export const api = {
   markPublicCheckinAnnouncementsRead(id: number): Promise<{ ok: true }> {
     return request<{ ok: true }>(`/api/public-checkin/accounts/${id}/announcements/read-all`, {
       method: 'POST'
-    });
-  },
-
-  testPublicCheckinModels(id: number): Promise<PublicCheckinModelProbeResponse> {
-    return request<PublicCheckinModelProbeResponse>(`/api/public-checkin/accounts/${id}/models/test`, {
-      method: 'POST'
-    });
-  },
-
-  probePublicCheckinModel(id: number, payload: PublicCheckinSingleModelProbeRequest): Promise<PublicCheckinSingleModelProbeResponse> {
-    return requestPublicCheckinModelProbe(`/api/public-checkin/accounts/${id}/models/probe`, {
-      method: 'POST',
-      body: JSON.stringify(payload)
     });
   },
 

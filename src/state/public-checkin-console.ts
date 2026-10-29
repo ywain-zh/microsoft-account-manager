@@ -10,7 +10,6 @@ import type {
   PublicCheckinCredential,
   PublicCheckinCredentialType,
   PublicCheckinLogResponse,
-  PublicCheckinModelProbeResponse,
   PublicCheckinRunResult,
   PublicCheckinSettings,
   PublicCheckinStats,
@@ -45,7 +44,7 @@ const loading = ref(false);
 const accountSaving = ref(false);
 const settingsSaving = ref(false);
 const busyAccountId = ref<number | null>(null);
-const busyAccountAction = ref<'test' | 'models' | 'checkin' | 'balance' | 'delete' | 'auto-test' | null>(null);
+const busyAccountAction = ref<'test' | 'checkin' | 'balance' | 'delete' | 'auto-test' | null>(null);
 const globalBusy = ref<'checkin' | 'balance' | null>(null);
 
 const hasAccounts = computed(() => accounts.value.length > 0);
@@ -149,7 +148,6 @@ function buildPayload(input: {
   siteName: string;
   siteUrl: string;
   key: string;
-  apiKey: string;
   platformUserId: string;
   checkinEnabled: boolean;
   useProxy: boolean;
@@ -176,7 +174,6 @@ function buildPayload(input: {
     label: siteName,
     credentialType: parsed?.credentialType || input.currentCredentialType || 'access_token',
     credential: parsed?.credential || null,
-    apiKey: input.apiKey.trim() || null,
     checkinEnabled: input.checkinEnabled,
     useProxy: input.useProxy
   };
@@ -298,17 +295,6 @@ async function testAccount(accountId: number): Promise<void> {
     await reloadSummary();
   } catch (error) {
     handleApiError(error);
-  } finally {
-    busyAccountId.value = null;
-    busyAccountAction.value = null;
-  }
-}
-
-async function testAccountModels(accountId: number): Promise<PublicCheckinModelProbeResponse> {
-  busyAccountId.value = accountId;
-  busyAccountAction.value = 'models';
-  try {
-    return await api.testPublicCheckinModels(accountId);
   } finally {
     busyAccountId.value = null;
     busyAccountAction.value = null;
@@ -437,7 +423,6 @@ export function usePublicCheckinConsole() {
     saveAccount,
     deleteAccount,
     testAccount,
-    testAccountModels,
     runAccountCheckin,
     refreshAccountBalance,
     runAllCheckin,

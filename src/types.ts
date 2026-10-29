@@ -287,45 +287,6 @@ export interface PublicCheckinAccountCredentialResponse {
   apiKey?: string;
 }
 
-export interface PublicCheckinModelProbeItem {
-  model: string;
-}
-
-export interface PublicCheckinProbeRateLimit {
-  windowSeconds: 60;
-  warningThreshold: 4;
-  blockedThreshold: 5;
-  usedCount: number;
-  remainingCount: number;
-  retryAfterSeconds: number;
-  shouldWarn: boolean;
-  blocked: boolean;
-}
-
-export interface PublicCheckinModelProbeResponse {
-  accountId: number;
-  siteName: string;
-  items: PublicCheckinModelProbeItem[];
-  probeRateLimit: PublicCheckinProbeRateLimit;
-}
-
-export interface PublicCheckinSingleModelProbeRequest {
-  model: string;
-}
-
-export interface PublicCheckinSingleModelProbeResponse {
-  accountId: number;
-  siteName: string;
-  model: string;
-  success: boolean;
-  prompt: string;
-  responseText: string | null;
-  errorMessage: string | null;
-  latencyMs: number;
-  checkedAt: number;
-  probeRateLimit: PublicCheckinProbeRateLimit;
-}
-
 export interface PublicCheckinBatchResult {
   accountId: number;
   label?: string;
@@ -634,51 +595,6 @@ export interface AccountMessagesResponse {
 export interface CloudMailMessagesResponse {
   account: string;
   messages: AccountMailItem[];
-}
-
-export interface LinuxDoMailConfig {
-  email: string;
-  displayName: string;
-  imapHost: string;
-  imapPort: number;
-  smtpHost: string;
-  smtpPort: number;
-  useSystemProxy: boolean;
-  authToken?: string;
-  tokenConfigured: boolean;
-  updatedAt: string | null;
-}
-
-export interface LinuxDoMailConnectionCheck {
-  ok: boolean;
-  message: string;
-}
-
-export interface LinuxDoMailConnectionTestResponse {
-  ok: boolean;
-  useSystemProxy: boolean;
-  proxyConfigured: boolean;
-  imap: LinuxDoMailConnectionCheck;
-  smtp: LinuxDoMailConnectionCheck;
-}
-
-export interface LinuxDoMailMessagesResponse {
-  account: string;
-  messages: AccountMailItem[];
-}
-
-export interface LinuxDoMailSendPayload {
-  to: string;
-  cc?: string;
-  bcc?: string;
-  subject: string;
-  text?: string;
-  html?: string;
-}
-
-export interface LinuxDoMailSendResponse {
-  ok: true;
-  messageId: string;
 }
 
 export interface AuthUser {

@@ -46,16 +46,6 @@ const router = createRouter({
           }
         },
         {
-          path: 'services/linuxdo-mail',
-          name: 'linuxdo-mail',
-          component: () => import('./views/LinuxDoMailView.vue'),
-          meta: {
-            requiresAuth: true,
-            title: 'Linux DO 邮箱',
-            description: '连接 Linux DO 邮箱，读取收件箱并发送基础邮件。'
-          }
-        },
-        {
           path: 'services/sub2api/public-checkin',
           name: 'public-checkin',
           component: () => import('./views/PublicCheckinView.vue'),
@@ -69,16 +59,6 @@ const router = createRouter({
           path: 'services/sub2api/pokemon-renewal',
           name: 'pokemon-renewal',
           redirect: '/services/sub2api/public-checkin'
-        },
-        {
-          path: 'services/sub2api/interfaces',
-          name: 'sub2api-interfaces',
-          component: () => import('./views/InterfacesView.vue'),
-          meta: {
-            requiresAuth: true,
-            title: '接口文档',
-            description: '查看外部接口调用方式、鉴权 Header 和请求示例。'
-          }
         },
         {
           path: 'services/system/settings',
