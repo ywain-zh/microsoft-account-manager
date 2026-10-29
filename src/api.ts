@@ -658,6 +658,10 @@ export const api = {
     return request<PublicCheckinSettings>('/api/public-checkin/settings');
   },
 
+  getPublicCheckinSchedulerStatus(): Promise<import('../shared/checkin-schedule').CheckinSchedulerStatus> {
+    return request('/api/public-checkin/scheduler/status');
+  },
+
   updatePublicCheckinSettings(payload: PublicCheckinSettings): Promise<PublicCheckinSettings> {
     return request<PublicCheckinSettings>('/api/public-checkin/settings', {
       method: 'PUT',

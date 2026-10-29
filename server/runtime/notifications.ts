@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { fetch, ProxyAgent, type Dispatcher, type RequestInit as UndiciRequestInit } from 'undici';
+import type { ScheduleSummary } from './checkin-scheduler.ts';
 
 export interface TelegramNotificationConfig {
   enabled: boolean;
@@ -551,7 +552,8 @@ function limitTelegramText(value: string, maxLength = TELEGRAM_MESSAGE_LIMIT): s
 export function buildPublicCheckinSummaryMessage(
   items: PublicCheckinNotificationItem[],
   now = new Date(),
-  timezone = DEFAULT_PUBLIC_CHECKIN_TIMEZONE
+  timezone = DEFAULT_PUBLIC_CHECKIN_TIMEZONE,
+  summary?: ScheduleSummary
 ): string {
   const successItems = items.filter((item) => item.result?.status === 'success' && item.result.success !== false);
   const failedItems = items.filter((item) => item.result?.status === 'failed' || item.result?.success === false);
@@ -562,7 +564,7 @@ export function buildPublicCheckinSummaryMessage(
   }, 0);
 
   const lines = [
-    '公益站每日签到汇总',
+    summary?.phase === 'final' ? '公益站签到重试结束汇总' : '公益站每日签到汇总',
     `时间：${formatDateTime(now, timezone)}`,
     `总数：${items.length}`,
     `成功：${successItems.length}`,
@@ -570,6 +572,14 @@ export function buildPublicCheckinSummaryMessage(
     `跳过：${skippedItems.length}`,
     `奖励合计：${formatReward(rewardTotal)}`
   ];
+
+  if (summary) {
+    lines.push(`签到日期：${summary.localDate}`);
+    if (summary.phase === 'final') lines.push(`失败后恢复成功：${summary.recovered}`);
+    else if (summary.pendingRetries > 0) {
+      lines.push(`待自动重试：${summary.pendingRetries}，每次随机等待 ${summary.retryMinMinutes}～${summary.retryMaxMinutes} 分钟，额外最多 ${summary.maxRetries} 次，当天结束后停止。`);
+    }
+  }
 
   const abnormalItems = [...failedItems, ...skippedItems];
   if (abnormalItems.length > 0) {
@@ -603,10 +613,11 @@ export function buildPublicCheckinErrorMessage(
 
 export async function sendPublicCheckinSchedulerSummaryNotification(
   db: D1Database,
-  items: PublicCheckinNotificationItem[]
+  items: PublicCheckinNotificationItem[],
+  summary?: ScheduleSummary
 ): Promise<void> {
-  const timezone = await getPublicCheckinNotificationTimezone(db);
-  const result = await sendConfiguredTelegramMessage(db, buildPublicCheckinSummaryMessage(items, new Date(), timezone));
+  const timezone = summary?.timezone ?? await getPublicCheckinNotificationTimezone(db);
+  const result = await sendConfiguredTelegramMessage(db, buildPublicCheckinSummaryMessage(items, new Date(), timezone, summary));
   if (!result.ok && result.message !== 'Telegram 通知未启用') {
     throw new Error(result.message);
   }

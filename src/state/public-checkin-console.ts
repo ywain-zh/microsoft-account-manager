@@ -1,3 +1,4 @@
+import { DEFAULT_CHECKIN_POLICY } from '../../shared/checkin-schedule';
 import { computed, reactive, ref } from 'vue';
 import { createDiscreteApi } from 'naive-ui';
 import { api, UnauthorizedError } from '../api';
@@ -27,6 +28,7 @@ const stats = reactive<PublicCheckinStats>({
   sevenDay: []
 });
 const settings = reactive<PublicCheckinSettings>({
+  ...DEFAULT_CHECKIN_POLICY,
   checkinCron: '0 8 * * *',
   checkinTime: '08:00',
   timezone: 'Asia/Shanghai',
@@ -57,6 +59,7 @@ function assignStats(input: PublicCheckinStats): void {
 }
 
 function assignSettings(input: PublicCheckinSettings): void {
+  Object.assign(settings, DEFAULT_CHECKIN_POLICY, input);
   settings.checkinCron = input.checkinCron || '0 8 * * *';
   settings.checkinTime = input.checkinTime || cronToTime(input.checkinCron) || '08:00';
   settings.timezone = input.timezone || 'Asia/Shanghai';

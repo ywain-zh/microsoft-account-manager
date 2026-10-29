@@ -1,3 +1,4 @@
+import { withCheckinAccountLock } from './checkin-lock.ts';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
@@ -659,7 +660,7 @@ export interface GladosCheckinRunResult {
  * 对单个 GLaDOS 账号执行完整签到流程：查询余额 -> 签到 -> 查询积分 -> 按需兑换积分。
  * 返回与公益站汇总通知兼容的形状（PublicCheckinNotificationItem 子集）。
  */
-export async function runGladosCheckinForAccount(
+export async function executeGladosCheckin(
   db: D1Database,
   accountId: number,
   triggeredBy: GladosCheckinTriggeredBy
@@ -809,6 +810,13 @@ export async function runGladosCheckinForAccount(
     await insertLog(db, { accountId, triggeredBy, status: 'failed', errorMessage: message });
     return { accountId, label: row.label, siteName: 'GLaDOS', result: { success: false, status: 'failed', errorMessage: message } };
   }
+}
+
+export async function runGladosCheckinForAccount(db: D1Database, accountId: number, triggeredBy: GladosCheckinTriggeredBy): Promise<GladosCheckinRunResult> {
+  const locked = await withCheckinAccountLock('glados', accountId, () => executeGladosCheckin(db, accountId, triggeredBy));
+  return locked.busy
+    ? { accountId, label: '-', siteName: 'GLaDOS', result: { success: true, status: 'skipped', errorMessage: '已有签到任务在进行中' } }
+    : locked.value;
 }
 
 export async function runGladosCheckinAll(

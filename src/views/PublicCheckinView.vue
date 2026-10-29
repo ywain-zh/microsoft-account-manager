@@ -39,7 +39,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading || pokemonLoading || gladosLoading || dian115Loading">
+            <tr v-if="initialTableLoading">
               <td colspan="6">
                 <div class="table-empty">加载中...</div>
               </td>
@@ -748,9 +748,21 @@
       </template>
     </n-modal>
 
-    <n-modal v-model:show="settingsModalVisible" preset="card" class="public-checkin-modal settings-modal" title="调度设置" style="width: min(560px, 94vw); border-radius: 12px;">
+    <n-modal v-model:show="settingsModalVisible" preset="card" class="public-checkin-modal settings-modal" title="调度设置" style="width: min(560px, 94vw); max-height: calc(100dvh - 32px); margin: 16px auto; border-radius: 12px;">
       <n-form label-placement="top" class="designed-form settings-form">
-        <n-form-item label="每日签到时间">
+        <p class="schedule-note">签到设置从次日生效，当天沿用已生成的计划。首次启用也从次日开始。</p>
+        <n-form-item label="执行方式">
+          <n-select v-model:value="settingsForm.scheduleMode" :options="[{ label: '每天随机时间', value: 'random' }, { label: '每天固定时间', value: 'fixed' }]" />
+        </n-form-item>
+        <div v-if="settingsForm.scheduleMode === 'random'" class="schedule-fields">
+          <n-form-item label="随机开始时间" :validation-status="settingsErrors.randomStartTime ? 'error' : undefined" :feedback="settingsErrors.randomStartTime">
+            <n-time-picker v-model:formatted-value="settingsForm.randomStartTime" placeholder="随机开始时间" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 100%;" />
+          </n-form-item>
+          <n-form-item label="随机结束时间" :validation-status="settingsErrors.randomEndTime ? 'error' : undefined" :feedback="settingsErrors.randomEndTime">
+            <n-time-picker v-model:formatted-value="settingsForm.randomEndTime" placeholder="随机结束时间" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 100%;" />
+          </n-form-item>
+        </div>
+        <n-form-item v-else label="每日签到时间" :validation-status="settingsErrors.checkinTime ? 'error' : undefined" :feedback="settingsErrors.checkinTime">
           <n-time-picker
             v-model:formatted-value="settingsForm.checkinTime"
             format="HH:mm"
@@ -759,8 +771,19 @@
             placeholder="请选择签到时间"
             style="width: 100%;"
           />
-          <template #feedback>到点后执行自动签到；余额刷新保留为手动操作。</template>
         </n-form-item>
+        <n-form-item label="失败后额外重试次数" :validation-status="settingsErrors.maxRetries ? 'error' : undefined" :feedback="settingsErrors.maxRetries">
+          <n-input-number v-model:value="settingsForm.maxRetries" :input-props="{ 'aria-label': '失败后额外重试次数' }" :min="0" :max="3" :precision="0" style="width: 100%;" />
+        </n-form-item>
+        <div class="schedule-fields">
+          <n-form-item label="最短重试间隔（分钟）" :validation-status="settingsErrors.retryMinMinutes ? 'error' : undefined" :feedback="settingsErrors.retryMinMinutes">
+            <n-input-number v-model:value="settingsForm.retryMinMinutes" :input-props="{ 'aria-label': '最短重试间隔（分钟）' }" :min="1" :max="1440" :precision="0" style="width: 100%;" />
+          </n-form-item>
+          <n-form-item label="最长重试间隔（分钟）" :validation-status="settingsErrors.retryMaxMinutes ? 'error' : undefined" :feedback="settingsErrors.retryMaxMinutes">
+            <n-input-number v-model:value="settingsForm.retryMaxMinutes" :input-props="{ 'aria-label': '最长重试间隔（分钟）' }" :min="1" :max="1440" :precision="0" style="width: 100%;" />
+          </n-form-item>
+        </div>
+        <p class="schedule-note">整批账号每天随机开始一次；仅失败账号按随机间隔重试，成功即停止，重试不跨天。首次汇总后，有重试时再发送最终汇总。</p>
         <n-form-item label="公告自动检测">
           <n-select v-model:value="settingsForm.announcementPollingIntervalMinutes" :options="announcementPollingOptions" />
           <template #feedback>默认 30 分钟一次，任务串行执行且不可重叠，避免对公益站造成明显压力。</template>
@@ -768,6 +791,17 @@
         <n-form-item label="时区">
           <n-select v-model:value="settingsForm.timezone" :options="timezoneOptions" />
         </n-form-item>
+        <div class="schedule-status" role="status" aria-live="polite">
+          <template v-if="schedulerStatus">
+            <strong>今日任务：{{ scheduleStateLabels[schedulerStatus.state] }}</strong>
+            <div>当前计划时区：{{ schedulerStatus.timezone }}</div>
+            <div>今日计划时间：{{ formatScheduleTime(schedulerStatus.plannedAt) }}</div>
+            <div>待重试账号：{{ schedulerStatus.pendingRetries }}</div>
+            <div>下次执行时间：{{ formatScheduleTime(schedulerStatus.nextRunAt) }}</div>
+            <div v-if="schedulerStatus.activationDate && schedulerStatus.localDate < schedulerStatus.activationDate">首次启用日期：{{ schedulerStatus.activationDate }}</div>
+          </template>
+          <span v-else>{{ schedulerStatusError || '正在读取今日计划…' }}</span>
+        </div>
       </n-form>
       <template #footer>
         <div class="modal-footer">
@@ -873,6 +907,7 @@
 </template>
 
 <script setup lang="ts">
+import { DEFAULT_CHECKIN_POLICY, validateCheckinPolicy, type CheckinSchedulerStatus } from '../../shared/checkin-schedule';
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import {
   NButton,
@@ -882,6 +917,7 @@ import {
   NForm,
   NFormItem,
   NInput,
+  NInputNumber,
   NModal,
   NPagination,
   NRadio,
@@ -1098,10 +1134,52 @@ const dian115CheckinModeOptions: Array<{ label: string; value: Dian115CheckinMod
 ];
 
 const settingsForm = reactive<PublicCheckinSettings>({
+  ...DEFAULT_CHECKIN_POLICY,
   checkinCron: '0 8 * * *',
   checkinTime: '08:00',
   timezone: 'Asia/Shanghai',
   announcementPollingIntervalMinutes: 30
+});
+
+const settingsSubmitted = ref(false);
+const settingsErrors = computed<Partial<Record<keyof PublicCheckinSettings, string>>>(() => settingsSubmitted.value ? {
+  ...validateCheckinPolicy(settingsForm),
+  checkinTime: settingsForm.scheduleMode === 'fixed' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(settingsForm.checkinTime || '') ? '请选择有效的签到时间' : undefined
+} : {});
+const schedulerStatus = ref<CheckinSchedulerStatus | null>(null);
+const schedulerStatusError = ref('');
+const scheduleStateLabels = { pending: '等待执行', running: '执行中／等待重试', completed: '已结束', skipped: '今日跳过', inactive: '尚未生成' };
+let scheduleStatusTimer: ReturnType<typeof setInterval> | null = null;
+let scheduleStatusLoading = false;
+
+function formatScheduleTime(timestamp: number | null): string {
+  return timestamp == null ? '暂无安排' : new Intl.DateTimeFormat('zh-CN', {
+    timeZone: schedulerStatus.value?.timezone || settingsForm.timezone,
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(new Date(timestamp * 1000));
+}
+
+async function refreshScheduleStatus(): Promise<void> {
+  if (scheduleStatusLoading) return;
+  scheduleStatusLoading = true;
+  try {
+    schedulerStatus.value = await api.getPublicCheckinSchedulerStatus();
+    schedulerStatusError.value = '';
+  } catch (error) {
+    schedulerStatus.value = null;
+    schedulerStatusError.value = error instanceof Error ? error.message : '读取今日计划失败';
+  } finally {
+    scheduleStatusLoading = false;
+  }
+}
+
+watch(settingsModalVisible, (visible) => {
+  if (scheduleStatusTimer) clearInterval(scheduleStatusTimer);
+  scheduleStatusTimer = null;
+  if (visible) {
+    void refreshScheduleStatus();
+    scheduleStatusTimer = setInterval(() => { void refreshScheduleStatus(); }, 30_000);
+  }
 });
 
 const logFilters = reactive<{
@@ -1156,6 +1234,12 @@ const accountRows = computed<AccountListRow[]>(() => [
   ...dian115Accounts.value.map((account) => ({ key: `dian115:${account.id}`, kind: 'dian115' as const, account })),
   ...(pokemonAccounts.value.length ? [{ key: 'pokemon' as const, kind: 'pokemon' as const }] : [])
 ]);
+// 整表加载态只在表格还没有任何行时展示；有数据后的刷新一律静默更新，避免整页闪烁
+const initialTableLoading = computed(() => (
+  !accountRows.value.length
+  && Boolean(loading.value || pokemonLoading.value || gladosLoading.value || dian115Loading.value)
+));
+
 const accountPageCount = computed(() => Math.max(1, Math.ceil(accountRows.value.length / accountPageSize)));
 const pagedAccountRows = computed(() => {
   if (accountPage.value > accountPageCount.value) accountPage.value = accountPageCount.value;
@@ -1574,6 +1658,23 @@ async function loadDian115Accounts(): Promise<void> {
   }
 }
 
+// 操作后的静默刷新：只更新数据，不切换整表 loading 态，避免表格整体闪一下
+async function reloadGladosAccounts(): Promise<void> {
+  try {
+    gladosAccounts.value = await api.listGladosCheckinAccounts();
+  } catch (error) {
+    handleApiError(error);
+  }
+}
+
+async function reloadDian115Accounts(): Promise<void> {
+  try {
+    dian115Accounts.value = await api.listDian115CheckinAccounts();
+  } catch (error) {
+    handleApiError(error);
+  }
+}
+
 type GladosBusyAction = 'test' | 'checkin' | 'balance';
 const gladosBusyByAccount = ref<Record<number, GladosBusyAction | null>>({});
 
@@ -1710,7 +1811,7 @@ async function submitGladosAccount(): Promise<void> {
       });
     }
     accountModalVisible.value = false;
-    await loadGladosAccounts();
+    await reloadGladosAccounts();
   } catch (error) {
     message.error(error instanceof Error ? error.message : '保存失败');
   }
@@ -1763,7 +1864,7 @@ async function submitDian115Account(): Promise<void> {
       });
     }
     accountModalVisible.value = false;
-    await loadDian115Accounts();
+    await reloadDian115Accounts();
   } catch (error) {
     message.error(error instanceof Error ? error.message : '保存失败');
   }
@@ -1876,7 +1977,7 @@ async function testDian115Row(row: Dian115CheckinAccount): Promise<void> {
       } else {
         message.error(result.message || '连接失败');
       }
-      await loadDian115Accounts();
+      await reloadDian115Accounts();
     } catch (error) {
       handleApiError(error);
     }
@@ -1887,7 +1988,7 @@ async function runDian115AccountCheckin(row: Dian115CheckinAccount): Promise<voi
   await withDian115Busy(row.id, 'checkin', async () => {
     try {
       await api.runDian115Checkin(row.id);
-      await loadDian115Accounts();
+      await reloadDian115Accounts();
     } catch (error) {
       handleApiError(error);
     }
@@ -1901,7 +2002,7 @@ async function refreshDian115AccountBalance(row: Dian115CheckinAccount): Promise
       if (!result.success) {
         message.error(result.message || '刷新失败');
       }
-      await loadDian115Accounts();
+      await reloadDian115Accounts();
     } catch (error) {
       handleApiError(error);
     }
@@ -1918,7 +2019,7 @@ function confirmDeleteDian115(row: Dian115CheckinAccount): void {
       try {
         await api.deleteDian115CheckinAccount(row.id);
         message.success('已删除');
-        await loadDian115Accounts();
+        await reloadDian115Accounts();
       } catch (error) {
         handleApiError(error);
       }
@@ -1941,7 +2042,7 @@ async function testGladosConnection(): Promise<void> {
     } else {
       message.error(result.message || '连接失败');
     }
-    await loadGladosAccounts();
+    await reloadGladosAccounts();
   } catch (error) {
     handleApiError(error);
   } finally {
@@ -1960,7 +2061,7 @@ async function testGladosRow(row: GladosCheckinAccount): Promise<void> {
       } else {
         message.error(result.message || '连接失败');
       }
-      await loadGladosAccounts();
+      await reloadGladosAccounts();
     } catch (error) {
       handleApiError(error);
     }
@@ -1971,7 +2072,7 @@ async function runGladosAccountCheckin(row: GladosCheckinAccount): Promise<void>
   await withGladosBusy(row.id, 'checkin', async () => {
     try {
       await api.runGladosCheckin(row.id);
-      await loadGladosAccounts();
+      await reloadGladosAccounts();
     } catch (error) {
       handleApiError(error);
     }
@@ -1985,7 +2086,7 @@ async function refreshGladosAccountBalance(row: GladosCheckinAccount): Promise<v
       if (!result.success) {
         message.error(result.message || '刷新失败');
       }
-      await loadGladosAccounts();
+      await reloadGladosAccounts();
     } catch (error) {
       handleApiError(error);
     }
@@ -2002,7 +2103,7 @@ function confirmDeleteGlados(row: GladosCheckinAccount): void {
       try {
         await api.deleteGladosCheckinAccount(row.id);
         message.success('已删除');
-        await loadGladosAccounts();
+        await reloadGladosAccounts();
       } catch (error) {
         handleApiError(error);
       }
@@ -2334,6 +2435,10 @@ async function syncAnnouncementsManually(): Promise<void> {
 }
 
 function openSettingsModal(): void {
+  Object.assign(settingsForm, settings);
+  settingsSubmitted.value = false;
+  schedulerStatus.value = null;
+  schedulerStatusError.value = '';
   settingsForm.checkinCron = settings.checkinCron;
   settingsForm.checkinTime = settings.checkinTime;
   settingsForm.timezone = settings.timezone;
@@ -2418,10 +2523,8 @@ watch(
 );
 
 async function submitSettings(): Promise<void> {
-  if (!settingsForm.checkinTime) {
-    message.warning('请选择每日签到时间');
-    return;
-  }
+  settingsSubmitted.value = true;
+  if (Object.values(settingsErrors.value).some(Boolean)) return;
   const ok = await saveSettings({ ...settingsForm });
   if (ok) settingsModalVisible.value = false;
 }
@@ -2431,11 +2534,45 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (scheduleStatusTimer) clearInterval(scheduleStatusTimer);
   stopProbeCooldownTimer();
 });
 </script>
 
 <style scoped>
+:global(.settings-modal .n-card-content) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: 16px;
+}
+:global(.settings-modal .n-card-header),
+:global(.settings-modal .n-card__footer) {
+  flex-shrink: 0;
+}
+.settings-form :deep(.n-form-item-feedback--error) {
+  color: var(--n-feedback-text-color-error, #d03050);
+}
+
+.schedule-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.schedule-note {
+  margin: 0 0 16px;
+  color: var(--n-text-color, #475569);
+  line-height: 1.6;
+}
+.schedule-status {
+  padding: 12px 16px;
+  border: 1px solid var(--n-border-color, #e2e8f0);
+  border-radius: 8px;
+  line-height: 1.8;
+}
+@media (max-width: 480px) {
+  .schedule-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 :global(.console-main-flat:has(.public-checkin-page) .console-topbar-flat) {
   min-height: 82px;
   padding: 0 24px;
@@ -2902,43 +3039,45 @@ onBeforeUnmount(() => {
   transform: translateY(3px);
 }
 
+/* 让 loading 图标层铺满整个按钮，绕开 naive-ui 给图标槽写死的 18px 尺寸 */
 .account-actions :deep(.row-btn.is-loading-pretty .n-button__icon) {
   position: absolute;
   inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 !important;
 }
 
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading) {
-  width: 26px;
-  height: 10px;
-}
-
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container) {
+/* naive-ui 的图标插槽自带绝对定位与 18px 尺寸，重置成居中的静态块 */
+.account-actions :deep(.row-btn.is-loading-pretty .n-button__icon .n-icon-slot) {
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+  width: 14px !important;
+  height: 14px !important;
+  transform: none !important;
   display: flex;
-  width: 26px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
 }
 
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container > span) {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.28;
-  transform: scale(0.72);
-  animation: row-btn-pulse 0.95s ease-in-out infinite;
+.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading),
+.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__transition-wrapper),
+.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container) {
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container > span:nth-child(2)) {
-  animation-delay: 0.12s;
-}
-
-.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container > span:nth-child(3)) {
-  animation-delay: 0.24s;
+.account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__icon) {
+  width: 14px;
+  height: 14px;
 }
 
 .account-actions :deep(.row-btn.n-button--disabled) {
@@ -2999,24 +3138,9 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 18px rgba(239, 68, 68, 0.12);
 }
 
-@keyframes row-btn-pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.28;
-    transform: scale(0.72);
-  }
-
-  40% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .account-actions :deep(.row-btn),
-  .account-actions :deep(.row-btn .row-btn-label),
-  .account-actions :deep(.row-btn.is-loading-pretty .n-base-loading__container > span) {
+  .account-actions :deep(.row-btn .row-btn-label) {
     transition: none;
     animation: none;
   }

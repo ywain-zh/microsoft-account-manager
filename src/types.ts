@@ -1,3 +1,5 @@
+import type { CheckinSchedulePolicy } from '../shared/checkin-schedule';
+export type { CheckinSchedulerStatus } from '../shared/checkin-schedule';
 export interface AccountItem {
   id: number;
   account: string;
@@ -243,7 +245,7 @@ export interface PublicCheckinStats {
   sevenDay: Array<{ status: PublicCheckinStatus; count: number; reward: number }>;
 }
 
-export interface PublicCheckinSettings {
+export interface PublicCheckinSettings extends CheckinSchedulePolicy {
   checkinCron: string;
   checkinTime: string;
   timezone: string;

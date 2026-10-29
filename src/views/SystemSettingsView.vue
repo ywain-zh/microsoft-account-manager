@@ -263,7 +263,7 @@
           <span>{{ telegramStatusLabel }}</span>
         </div>
         <n-alert type="info" :bordered="false" class="backup-alert">
-          每日定时签到结束后发送一条 Telegram 汇总；手动签到不发送通知。测试按钮使用已保存配置。
+          首次定时签到后发送汇总；有自动重试时，重试结束后再发送最终汇总。手动签到不发送通知。测试按钮使用已保存配置。
         </n-alert>
 
         <div class="external-api-panel">

@@ -1854,6 +1854,12 @@ test('public checkin settings route saves announcement polling interval', async 
     );
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
+      scheduleMode: 'fixed',
+      randomStartTime: '10:00',
+      randomEndTime: '18:00',
+      maxRetries: 3,
+      retryMinMinutes: 30,
+      retryMaxMinutes: 90,
       checkinCron: '30 9 * * *',
       checkinTime: '09:30',
       timezone: 'Asia/Shanghai',

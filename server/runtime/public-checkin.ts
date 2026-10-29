@@ -5,8 +5,10 @@ import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { fetch, ProxyAgent, type Dispatcher, type RequestInit as UndiciRequestInit } from 'undici';
 
-import { runGladosCheckinAll } from './glados-checkin.ts';
-import { runDian115CheckinAll } from './dian115-checkin.ts';
+import { DEFAULT_CHECKIN_POLICY, validateCheckinPolicy, type CheckinSchedulePolicy } from '../../shared/checkin-schedule.ts';
+import { PersistentCheckinScheduler, readCheckinSchedulerStatus, type ScheduleSummary } from './checkin-scheduler.ts';
+import { schedulerAccountDependencies } from './checkin-scheduler-accounts.ts';
+import { withCheckinAccountLock } from './checkin-lock.ts';
 import type { PublicCheckinNotificationItem } from './notifications.ts';
 
 export type PublicCheckinPlatform = 'new-api' | 'one-api' | 'onehub' | 'anyrouter';
@@ -187,7 +189,7 @@ interface LoginResult {
   errorMessage?: string;
 }
 
-interface PublicCheckinSettings {
+interface PublicCheckinSettings extends CheckinSchedulePolicy {
   checkinCron: string;
   checkinTime: string;
   timezone: string;
@@ -236,6 +238,7 @@ type NormalizedAnnouncementInput = {
 };
 
 const DEFAULT_SETTINGS: PublicCheckinSettings = {
+  ...DEFAULT_CHECKIN_POLICY,
   checkinCron: process.env.CHECKIN_CRON || '0 8 * * *',
   checkinTime: '08:00',
   timezone: process.env.TZ || 'Asia/Shanghai',
@@ -311,7 +314,7 @@ const DEFAULT_PUBLIC_CHECKIN_MODEL_PROBE_PROMPT = PUBLIC_CHECKIN_MODEL_PROBE_PRO
 const ANNOUNCEMENT_POLLING_INTERVALS = [15, 30, 60] as const;
 
 const runningTasks = new Set<string>();
-let checkinSchedule: SimpleCronTask | null = null;
+let checkinSchedule: PersistentCheckinScheduler | null = null;
 let balanceSchedule: SimpleCronTask | null = null;
 let announcementPollTimer: ReturnType<typeof setTimeout> | null = null;
 let announcementPollingInFlight = false;
@@ -370,15 +373,11 @@ async function loadNotificationsModule(): Promise<NotificationsModule> {
 
 async function sendSchedulerSummaryNotification(
   db: D1Database,
-  results: readonly PublicCheckinNotificationItem[]
+  results: readonly PublicCheckinNotificationItem[],
+  summary?: ScheduleSummary
 ): Promise<void> {
   const notifications = await loadNotificationsModule();
-  await notifications.sendPublicCheckinSchedulerSummaryNotification(db, results as PublicCheckinNotificationItem[]);
-}
-
-async function sendSchedulerErrorNotification(db: D1Database, error: unknown): Promise<void> {
-  const notifications = await loadNotificationsModule();
-  await notifications.sendPublicCheckinSchedulerErrorNotification(db, error);
+  await notifications.sendPublicCheckinSchedulerSummaryNotification(db, results as PublicCheckinNotificationItem[], summary);
 }
 
 async function sendAnnouncementNotification(
@@ -2815,7 +2814,7 @@ async function insertCheckinLog(db: D1Database, input: {
   ]);
 }
 
-async function executeCheckin(db: D1Database, accountId: number, triggeredBy: PublicCheckinTriggeredBy): Promise<CheckinResult & { status: PublicCheckinStatus }> {
+export async function executeCheckin(db: D1Database, accountId: number, triggeredBy: PublicCheckinTriggeredBy): Promise<CheckinResult & { status: PublicCheckinStatus }> {
   const row = await getAccountWithSite(db, accountId);
   if (!row) return { success: false, status: 'failed', errorMessage: '账号不存在' };
 
@@ -2881,6 +2880,20 @@ async function executeCheckin(db: D1Database, accountId: number, triggeredBy: Pu
     : buildCheckinResultForNotification(result, status, reward);
 }
 
+async function runCheckinForAccount(db: D1Database, accountId: number, triggeredBy: PublicCheckinTriggeredBy): Promise<CheckinResult & { status: PublicCheckinStatus }> {
+  const locked = await withCheckinAccountLock('public', accountId, () => executeCheckin(db, accountId, triggeredBy));
+  if (locked.busy) {
+    await insertCheckinLog(db, {
+      accountId,
+      triggeredBy,
+      status: 'skipped',
+      errorMessage: '已有签到任务在进行中'
+    });
+    return { success: true, status: 'skipped', errorMessage: '已有签到任务在进行中' };
+  }
+  return locked.value;
+}
+
 async function withAccountMutex<T>(key: string, locked: () => Promise<T>, task: () => Promise<T>): Promise<T> {
   if (runningTasks.has(key)) return locked();
   runningTasks.add(key);
@@ -2889,22 +2902,6 @@ async function withAccountMutex<T>(key: string, locked: () => Promise<T>, task: 
   } finally {
     runningTasks.delete(key);
   }
-}
-
-async function runCheckinForAccount(db: D1Database, accountId: number, triggeredBy: PublicCheckinTriggeredBy): Promise<CheckinResult & { status: PublicCheckinStatus }> {
-  return withAccountMutex<CheckinResult & { status: PublicCheckinStatus }>(
-    `public-checkin:${accountId}`,
-    async () => {
-      await insertCheckinLog(db, {
-        accountId,
-        triggeredBy,
-        status: 'skipped',
-        errorMessage: '已有签到任务在进行中'
-      });
-      return { success: true, status: 'skipped' as const, errorMessage: '已有签到任务在进行中' };
-    },
-    () => executeCheckin(db, accountId, triggeredBy)
-  );
 }
 
 async function runCheckinAll(db: D1Database, triggeredBy: PublicCheckinTriggeredBy) {
@@ -3281,6 +3278,12 @@ async function getSettings(db: D1Database): Promise<PublicCheckinSettings> {
     ? normalizeAnnouncementPollingInterval(values.get('announcementPollingIntervalMinutes'))
     : DEFAULT_SETTINGS.announcementPollingIntervalMinutes;
   return {
+    scheduleMode: values.get('scheduleMode') === 'random' ? 'random' : 'fixed',
+    randomStartTime: values.get('randomStartTime') || DEFAULT_SETTINGS.randomStartTime,
+    randomEndTime: values.get('randomEndTime') || DEFAULT_SETTINGS.randomEndTime,
+    maxRetries: Number(values.get('maxRetries') ?? DEFAULT_SETTINGS.maxRetries),
+    retryMinMinutes: Number(values.get('retryMinMinutes') ?? DEFAULT_SETTINGS.retryMinMinutes),
+    retryMaxMinutes: Number(values.get('retryMaxMinutes') ?? DEFAULT_SETTINGS.retryMaxMinutes),
     checkinCron: dailyTimeToCron(checkinTime),
     checkinTime,
     timezone: values.get('timezone') || DEFAULT_SETTINGS.timezone,
@@ -3295,6 +3298,8 @@ export async function getPublicCheckinTimezone(db: D1Database): Promise<string> 
 }
 
 function validateSettings(settings: PublicCheckinSettings): void {
+  const errors = Object.values(validateCheckinPolicy(settings));
+  if (errors.length) throw new HTTPException(400, { message: errors[0] });
   if (!validateCronExpression(settings.checkinCron)) throw new HTTPException(400, { message: '签到 Cron 表达式不合法' });
   normalizeCheckinTime(settings.checkinTime);
   normalizeAnnouncementPollingInterval(settings.announcementPollingIntervalMinutes);
@@ -3308,13 +3313,20 @@ function validateSettings(settings: PublicCheckinSettings): void {
 
 async function updateSettings(db: D1Database, body: unknown): Promise<PublicCheckinSettings> {
   const input = asRecord(body);
-  const checkinTime = normalizeCheckinTime(input.checkinTime ?? cronToDailyTime(asString(input.checkinCron)));
-  const next = {
+  const current = await getSettings(db);
+  const checkinTime = normalizeCheckinTime(input.checkinTime ?? cronToDailyTime(asString(input.checkinCron)) ?? current.checkinTime);
+  const next: PublicCheckinSettings = {
+    scheduleMode: asString(input.scheduleMode ?? current.scheduleMode) as PublicCheckinSettings['scheduleMode'],
+    randomStartTime: normalizeCheckinTime(input.randomStartTime ?? current.randomStartTime),
+    randomEndTime: normalizeCheckinTime(input.randomEndTime ?? current.randomEndTime),
+    maxRetries: Number(input.maxRetries ?? current.maxRetries),
+    retryMinMinutes: Number(input.retryMinMinutes ?? current.retryMinMinutes),
+    retryMaxMinutes: Number(input.retryMaxMinutes ?? current.retryMaxMinutes),
     checkinCron: dailyTimeToCron(checkinTime),
     checkinTime,
-    timezone: asString(input.timezone).trim(),
+    timezone: asString(input.timezone ?? current.timezone).trim(),
     announcementPollingIntervalMinutes: normalizeAnnouncementPollingInterval(
-      input.announcementPollingIntervalMinutes ?? DEFAULT_SETTINGS.announcementPollingIntervalMinutes
+      input.announcementPollingIntervalMinutes ?? current.announcementPollingIntervalMinutes
     )
   };
   validateSettings(next);
@@ -3547,7 +3559,9 @@ export function registerPublicCheckinRoutes(app: Hono<any>): void {
   app.put('/api/system/yescaptcha-config', async (c) => c.json({ item: await updateYesCaptchaConfig(c.env.DB, await readBody(c)) }));
 
   app.get('/api/public-checkin/settings', async (c) => c.json(await getSettings(c.env.DB)));
+  app.get('/api/public-checkin/scheduler/status', async (c) => c.json(await readCheckinSchedulerStatus(c.env.DB, (await getSettings(c.env.DB)).timezone)));
   app.put('/api/public-checkin/settings', async (c) => {
+    await checkinSchedule?.prepareDay();
     const settings = await updateSettings(c.env.DB, await readBody(c));
     await restartPublicCheckinScheduler(c.env.DB);
     return c.json(settings);
@@ -3609,28 +3623,14 @@ async function restartPublicCheckinScheduler(db: D1Database): Promise<void> {
   stopPublicCheckinSchedulesOnly();
   schedulerDb = db;
   const settings = await getSettings(db);
-  checkinSchedule = new SimpleCronTask(settings.checkinCron, settings.timezone, async () => {
-    console.info('[PublicCheckin] 开始执行定时签到');
-    try {
-      const results = await runCheckinAll(db, 'scheduler');
-      const gladosResults = await runGladosCheckinAll(db, 'scheduler').catch((error) => {
-        console.warn('[PublicCheckin] GLaDOS 定时签到执行异常', error);
-        return [];
-      });
-      const dian115Results = await runDian115CheckinAll(db, 'scheduler').catch((error) => {
-        console.warn('[PublicCheckin] dian115 定时签到执行异常', error);
-        return [];
-      });
-      await sendSchedulerSummaryNotification(db, [...results, ...gladosResults, ...dian115Results]).catch((error) => {
-        console.warn('[PublicCheckin] Telegram 签到汇总通知发送失败', error);
-      });
-    } catch (error) {
-      console.error('[PublicCheckin] 定时签到执行异常', error);
-      await sendSchedulerErrorNotification(db, error).catch((notificationError) => {
-        console.warn('[PublicCheckin] Telegram 签到异常通知发送失败', notificationError);
-      });
-    }
-  });
+  if (!checkinSchedule) {
+    checkinSchedule = new PersistentCheckinScheduler(db, {
+      ...schedulerAccountDependencies(db),
+      getSettings: () => getSettings(db),
+      notify: (items, summary) => sendSchedulerSummaryNotification(db, items, summary)
+    });
+    await checkinSchedule.start();
+  }
   balanceSchedule = new SimpleCronTask('0 0 * * *', settings.timezone, async () => {
     console.info('[PublicCheckin] 开始采集每日余额基线');
     try {
@@ -3639,27 +3639,26 @@ async function restartPublicCheckinScheduler(db: D1Database): Promise<void> {
       console.error('[PublicCheckin] 每日余额基线采集异常', error);
     }
   });
-  checkinSchedule.start();
   balanceSchedule.start();
   scheduleAnnouncementPolling(db, settings.announcementPollingIntervalMinutes, !announcementPollingBootstrapped);
   announcementPollingBootstrapped = true;
   console.info(
-    `[PublicCheckin] 调度器已启动: checkin=${settings.checkinCron}, balance=0 0 * * *, timezone=${settings.timezone}, announcements=${settings.announcementPollingIntervalMinutes}m`
+    `[PublicCheckin] 调度器已启动: mode=${settings.scheduleMode}, window=${settings.randomStartTime}-${settings.randomEndTime}, retries=${settings.maxRetries}, balance=0 0 * * *, timezone=${settings.timezone}, announcements=${settings.announcementPollingIntervalMinutes}m`
   );
 }
 
 function stopPublicCheckinSchedulesOnly(): void {
-  checkinSchedule?.stop();
   balanceSchedule?.stop();
   if (announcementPollTimer) {
     clearTimeout(announcementPollTimer);
   }
-  checkinSchedule = null;
   balanceSchedule = null;
   announcementPollTimer = null;
 }
 
 function stopPublicCheckinScheduler(): void {
+  checkinSchedule?.stop();
+  checkinSchedule = null;
   stopPublicCheckinSchedulesOnly();
   schedulerDb = null;
   schedulerStarted = false;
