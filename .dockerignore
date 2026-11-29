@@ -12,4 +12,9 @@ yarn-error.log*
 pnpm-debug.log*
 .env
 .env.*
+.venv
+*.session
+*.session-journal
+__pycache__
+*.pyc
 REFactor_PLAN.md

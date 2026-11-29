@@ -30,7 +30,7 @@ import type {
   Dian115CheckinAccount,
   Dian115CheckinLogResponse,
   Dian115CheckinMode,
-  Dian115CredentialType,
+  Dian115TelegramStatus,
   Dian115TestResult,
   PublicCheckinAccount,
   PublicCheckinAnnouncement,
@@ -690,12 +690,10 @@ export const api = {
 
   createDian115CheckinAccount(payload: {
     label: string;
-    credentialType: Dian115CredentialType;
-    cookie?: string;
-    email?: string;
-    password?: string;
+    apiId: number;
+    apiHash: string;
     checkinMode?: Dian115CheckinMode;
-    checkinEnabled: boolean;
+    checkinEnabled?: boolean;
     useProxy: boolean;
   }): Promise<Dian115CheckinAccount> {
     return request<Dian115CheckinAccount>('/api/public-checkin/dian115/accounts', {
@@ -708,10 +706,8 @@ export const api = {
     id: number,
     payload: {
       label?: string;
-      credentialType?: Dian115CredentialType;
-      cookie?: string;
-      email?: string;
-      password?: string;
+      apiId?: number;
+      apiHash?: string;
       checkinMode?: Dian115CheckinMode;
       checkinEnabled?: boolean;
       useProxy?: boolean;
@@ -727,30 +723,24 @@ export const api = {
     return request<void>(`/api/public-checkin/dian115/accounts/${id}`, { method: 'DELETE' });
   },
 
-  getDian115CheckinCredential(id: number): Promise<{ cookie: string }> {
-    return request<{ cookie: string }>(`/api/public-checkin/dian115/accounts/${id}/credential`);
+  getDian115TelegramStatus(id: number): Promise<Dian115TelegramStatus> {
+    return request<Dian115TelegramStatus>(`/api/public-checkin/dian115/accounts/${id}/telegram/status`);
   },
-
-  /** 未保存凭据的连接检测（支持 Cookie 或邮箱密码），用于添加弹框里的「检测连接」。 */
-  testDian115Cookie(payload: {
-    credentialType?: Dian115CredentialType;
-    cookie?: string;
-    email?: string;
-    password?: string;
-    useProxy?: boolean;
-  }): Promise<Dian115TestResult> {
-    return request<Dian115TestResult>('/api/public-checkin/dian115/test', {
-      method: 'POST',
-      body: JSON.stringify(payload)
+  loginDian115Telegram(id: number, step: 'start' | 'code' | 'password', payload: { phone?: string; code?: string; password?: string }): Promise<Dian115TelegramStatus> {
+    return request<Dian115TelegramStatus>(`/api/public-checkin/dian115/accounts/${id}/telegram/${step}`, {
+      method: 'POST', body: JSON.stringify(payload)
     });
+  },
+  disconnectDian115Telegram(id: number): Promise<Dian115TelegramStatus> {
+    return request<Dian115TelegramStatus>(`/api/public-checkin/dian115/accounts/${id}/telegram/disconnect`, { method: 'POST' });
   },
 
   testDian115Connection(id: number): Promise<Dian115TestResult> {
     return request<Dian115TestResult>(`/api/public-checkin/dian115/accounts/${id}/test`, { method: 'POST' });
   },
 
-  runDian115Checkin(id: number): Promise<void> {
-    return request<void>(`/api/public-checkin/dian115/accounts/${id}/checkin`, { method: 'POST' });
+  runDian115Checkin(id: number): Promise<{ result: { success: boolean; errorMessage?: string; rewardNote?: string } }> {
+    return request<{ result: { success: boolean; errorMessage?: string; rewardNote?: string } }>(`/api/public-checkin/dian115/accounts/${id}/checkin`, { method: 'POST' });
   },
 
   refreshDian115Balance(id: number): Promise<Dian115TestResult> {

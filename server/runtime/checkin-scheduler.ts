@@ -28,6 +28,8 @@ export interface SchedulerDependencies {
   listAccounts(): Promise<ScheduledAccount[]>;
   inspect(account: ScheduledAccount, localDate: string, timezone: string): Promise<{ enabled: boolean; success?: RunResult }>;
   execute(account: ScheduledAccount): Promise<RunResult>;
+  /** Read an interrupted side effect without dispatching a new command. */
+  recover?(account: ScheduledAccount): Promise<RunResult>;
   recordError(account: ScheduledAccount, message: string): Promise<void>;
   notify(items: PublicCheckinNotificationItem[], summary: ScheduleSummary): Promise<void>;
   now?: () => number;
@@ -176,8 +178,8 @@ export class PersistentCheckinScheduler {
   }
   private async finishFailure(batch: Batch, task: Task, message: string, result?: RunResult): Promise<void> {
     const settings = JSON.parse(batch.settings_json) as ScheduleSettings;
-    const nextRun = this.now() + this.integer(settings.retryMinMinutes, settings.retryMaxMinutes) * 60;
-    const retry = task.attempts <= settings.maxRetries && nextRun < batch.day_end_at;
+    const nextRun = Math.max(this.now() + this.integer(settings.retryMinMinutes, settings.retryMaxMinutes) * 60, result?.retryAt || 0);
+    const retry = result?.retryable !== false && task.attempts <= settings.maxRetries && nextRun < batch.day_end_at;
     await this.saveResult(task, retry ? 'retry' : 'failed', { ...result, success: false, status: 'failed', errorMessage: result?.errorMessage || message }, retry ? nextRun : null);
   }
   private async reconcile(batch: Batch, task: Task): Promise<boolean> {
@@ -202,7 +204,16 @@ export class PersistentCheckinScheduler {
         for (const task of interrupted) {
           const batch = (await this.db.prepare('SELECT * FROM checkin_daily_batches WHERE local_date = ?').bind(task.local_date).first<Batch>())!;
           const recovery = await withCheckinAccountLock(task.provider, task.account_id, async () => {
-            if (!await this.reconcile(batch, task)) await this.finishFailure(batch, task, '上次执行因服务中断而未完成');
+            if (!await this.reconcile(batch, task)) {
+              // dian115 persists outgoing Telegram boundaries. Its executor only reads
+              // the previous reply when recovering; never generically replay a send.
+              if (task.provider === 'dian115') {
+                const unknown = { success: false, status: 'failed' as const, retryable: false, errorMessage: 'Telegram 签到结果未确认，请手动检查' };
+                const result = this.deps.recover ? await this.deps.recover(accountFromTask(task)).catch(() => unknown) : unknown;
+                if (result.success) await this.saveResult(task, 'success', result);
+                else await this.finishFailure(batch, task, result.errorMessage || '签到结果未确认', result);
+              } else await this.finishFailure(batch, task, '上次执行因服务中断而未完成');
+            }
           });
           if (recovery.busy) allRecovered = false;
         }

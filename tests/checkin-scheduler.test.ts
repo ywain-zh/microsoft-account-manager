@@ -195,9 +195,12 @@ test('interrupted attempts remain consumed and recover using the persisted retry
   f.db.raw.exec("UPDATE checkin_account_tasks SET state = 'running', attempts = 3, next_run_at = NULL");
   f.restart();
   await f.tickAt(stamp('10:15:00'));
-  assert.ok(f.tasks().every((task) => task.attempts === 3 && task.next_run_at === stamp('10:45:00')));
+  assert.ok(f.tasks().slice(0, 2).every((task) => task.attempts === 3 && task.next_run_at === stamp('10:45:00')));
+  assert.equal(f.tasks()[2].state, 'failed');
+  assert.equal(f.tasks()[2].next_run_at, null);
   await f.tickAt(stamp('10:45:00'));
-  assert.ok(f.tasks().every((task) => task.attempts === 4 && task.state === 'failed'));
+  assert.ok(f.tasks().slice(0, 2).every((task) => task.attempts === 4 && task.state === 'failed'));
+  assert.equal(f.tasks()[2].attempts, 3, 'Telegram recovery must not consume a replay attempt');
 });
 
 test('a recorded success reconciles a crash after the remote call without another request', async (t) => {
@@ -405,4 +408,31 @@ test('summary describes pending retries and final recovery without adding previo
   const final = buildPublicCheckinSummaryMessage([{ accountId: 1, result: success }], new Date(), 'Asia/Shanghai', { ...summary, phase: 'final', recovered: 1, pendingRetries: 0 });
   assert.match(final, /失败后恢复成功：1/);
   assert.match(final, /奖励合计：10/);
+});
+
+
+test('honors non-retryable side effects and provider cooldowns', async t => {
+  const f = await fixture(t);
+  f.setExecute(async a => a.provider === 'dian115'
+    ? { ...failed, retryable: false }
+    : a.provider === 'glados' ? { ...failed, retryAt: stamp('16:00:00') } : success);
+  await f.tickAt(stamp('10:00:00'));
+  assert.equal(f.tasks()[2].state, 'failed');
+  assert.equal(f.tasks()[2].next_run_at, null);
+  assert.equal(f.tasks()[1].next_run_at, stamp('16:00:00'));
+  await f.tickAt(stamp('11:00:00'));
+  assert.equal(f.calls.length, 3);
+});
+
+
+test('restart never calls the sending executor to recover an interrupted Telegram task', async t => {
+  const f = await fixture(t);
+  await f.scheduler.prepareDay();
+  f.db.raw.exec("UPDATE checkin_daily_batches SET state='running'");
+  f.db.raw.prepare(`INSERT INTO checkin_account_tasks (local_date,provider,account_id,position,label,site_name,state,attempts)
+    VALUES ('2026-10-21','dian115',1,0,'Dian115','dian115','running',1)`).run();
+  await f.tickAt(stamp('10:00:01'));
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.tasks()[0].state, 'failed');
+  assert.equal(f.tasks()[0].next_run_at, null);
 });

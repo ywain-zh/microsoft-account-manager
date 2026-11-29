@@ -38,6 +38,10 @@ export interface PublicCheckinNotificationItem {
     errorMessage?: string | null;
     balanceBefore?: number | null;
     balanceAfter?: number | null;
+    /** Explicit opt-out from scheduler retries for side-effectful operations. */
+    retryable?: boolean;
+    /** Unix seconds; honor Telegram/provider cooldowns across scheduled attempts. */
+    retryAt?: number | null;
   };
 }
 

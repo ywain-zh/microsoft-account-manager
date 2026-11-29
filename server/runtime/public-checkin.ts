@@ -130,6 +130,7 @@ interface AccountWithSite {
 
 interface CheckinResult {
   success: boolean;
+  inferRewardFromBalance?: boolean;
   reward?: number | null;
   rewardNote?: string | null;
   errorMessage?: string | null;
@@ -493,6 +494,7 @@ function normalizeCookieHeader(value: string): string {
     .split(';')
     .map((part) => part.trim())
     .filter((part) => /^[^=;\s]+=.*/.test(part))
+    .filter((part) => !/^(?:path|expires|max-age|domain|samesite)=/i.test(part))
     .join('; ');
 }
 
@@ -500,6 +502,15 @@ function extractPlatformUserIdFromHeaders(value: string): number | undefined {
   const match = value.match(/^new-api-user\s*:\s*(\d+)\s*$/im);
   if (!match) return undefined;
   return asPositiveInt(match[1]);
+}
+
+function normalizeAccessToken(value: string): string {
+  return value.trim().replace(/^authorization\s*:\s*/i, '').replace(/^bearer\s+/i, '').replace(/\\$/, '').trim();
+}
+
+function extractAccessTokenFromHeaders(value: string): string {
+  const match = value.match(/^(?:authorization\s*:\s*)?bearer\s+(\S+)\s*$/im);
+  return match ? normalizeAccessToken(match[1]) : '';
 }
 
 function normalizeCredentialInput(input: PublicCheckinCredential): PublicCheckinCredential {
@@ -515,12 +526,13 @@ function normalizeCredentialInput(input: PublicCheckinCredential): PublicCheckin
   }
 
   if (input.type === 'access_token') {
-    if (!asString(input.accessToken).trim()) {
+    const accessToken = normalizeAccessToken(asString(input.accessToken));
+    if (!accessToken) {
       throw new HTTPException(400, { message: 'access_token 模式需要 token' });
     }
     return {
       type: 'access_token',
-      accessToken: asString(input.accessToken).trim(),
+      accessToken,
       platformUserId: input.platformUserId
     };
   }
@@ -531,9 +543,11 @@ function normalizeCredentialInput(input: PublicCheckinCredential): PublicCheckin
 
   const rawCookie = asString(input.cookie);
   const platformUserId = input.platformUserId || extractPlatformUserIdFromHeaders(rawCookie);
+  const accessToken = normalizeAccessToken(asString(input.accessToken)) || extractAccessTokenFromHeaders(rawCookie);
   return {
     type: 'cookie',
     cookie: normalizeCookieHeader(rawCookie),
+    ...(accessToken ? { accessToken } : {}),
     platformUserId
   };
 }
@@ -1544,7 +1558,7 @@ class PublicCheckinAdapter {
     throw new Error(errors[0] || '获取公告失败');
   }
 
-  protected async fetchJson<T>(requestPath: string, init: RequestInit = {}): Promise<T> {
+  protected async fetchJson<T>(requestPath: string, init: RequestInit = {}, onCookies?: (cookie: string) => void): Promise<T> {
     const initialHeaders = init.headers as Record<string, string> | undefined;
     let cookie = initialHeaders?.Cookie || initialHeaders?.cookie || '';
     let lastHtmlResponse: RawResponse | null = null;
@@ -1554,17 +1568,18 @@ class PublicCheckinAdapter {
         ? { ...(initialHeaders || {}), Cookie: cookie }
         : initialHeaders;
       const response = await this.requestText(requestPath, { ...init, headers: requestHeaders });
-      if (cookie) cookie = mergeSetCookieValues(cookie, response.setCookieHeaders);
+      cookie = mergeSetCookieValues(cookie, response.setCookieHeaders);
+      onCookies?.(cookie);
 
       const contentType = headerValue(response.headers, 'content-type');
       const isHtml = response.text.trim().startsWith('<') || contentType.includes('text/html');
       if (!isHtml) return this.parseJsonResponse<T>(response);
 
       lastHtmlResponse = response;
-      if (!cookie) break;
       const nextAcwScV2 = solveAcwScV2(response.text);
       if (!nextAcwScV2) break;
       cookie = upsertCookieValue(cookie, 'acw_sc__v2', nextAcwScV2);
+      onCookies?.(cookie);
     }
 
     const response = lastHtmlResponse;
@@ -1670,9 +1685,79 @@ class PublicCheckinAdapter {
 }
 
 class AnyRouterAdapter extends PublicCheckinAdapter {
+  override async checkin(credential: PublicCheckinCredential): Promise<CheckinResult> {
+    if (credential.type === 'access_token' && credential.accessToken?.startsWith('nap_')) {
+      return { success: false, errorMessage: 'nap_ 访问令牌已验证可查询余额；每日访问赠额请使用浏览器登录会话的 new_api_refresh Cookie' };
+    }
+    const result = await this.getBalance(credential);
+    if (!result.success) return { success: false, errorMessage: result.errorMessage };
+    return {
+      success: true,
+      reward: null,
+      inferRewardFromBalance: false,
+      rewardNote: '已完成登录访问；本次未确认新增额度，赠额以站点实际发放为准'
+    };
+  }
+
+  override async getBalance(credential: PublicCheckinCredential): Promise<BalanceResult> {
+    let refreshed = false;
+    try {
+      const canRefresh = credential.type === 'cookie' && /(?:^|;\s*)new_api_refresh=[^;\s]+/i.test(credential.cookie || '');
+      if (canRefresh && (!credential.accessToken || this.accessTokenExpiresSoon(credential.accessToken))) {
+        await this.refreshSession(credential);
+        refreshed = true;
+      }
+      let result = await super.getBalance(credential);
+      if (!result.success && this.isAuthError(result.errorMessage || '') && canRefresh && !refreshed) {
+        await this.refreshSession(credential);
+        result = await super.getBalance(credential);
+      }
+      if (!result.success && this.isAuthError(result.errorMessage || '')) {
+        return { success: false, errorMessage: 'Any Router 登录会话已失效，请重新登录并复制 /api/user/auth/refresh 请求中的 new_api_refresh Cookie' };
+      }
+      return result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '会话刷新失败';
+      return {
+        success: false,
+        errorMessage: this.isAuthError(message)
+          ? 'Any Router 刷新 Cookie 已失效，请重新登录并更新 new_api_refresh Cookie'
+          : message
+      };
+    }
+  }
+
+  private isAuthError(message: string): boolean {
+    return /unauthorized|invalid access token|not logged in|HTTP 401/i.test(message);
+  }
+
+  private accessTokenExpiresSoon(accessToken: string): boolean {
+    try {
+      const payload = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString('utf8')) as { exp?: number };
+      return typeof payload.exp === 'number' && payload.exp <= unixNow() + 60;
+    } catch {
+      return false;
+    }
+  }
+
+  private async refreshSession(credential: PublicCheckinCredential): Promise<void> {
+    const payload = await this.fetchJson<Record<string, unknown>>('/api/user/auth/refresh', {
+      method: 'POST',
+      headers: { Cookie: credential.cookie || '' }
+    }, (cookie) => { credential.cookie = cookie; });
+    const accessToken = asString(asRecord(payload.data).access_token).trim();
+    if (payload.success !== true || !accessToken) {
+      throw new Error(this.responseMessage(payload) || 'Any Router 会话刷新未返回 access_token');
+    }
+    credential.accessToken = accessToken;
+  }
+
   protected override buildAuthHeaders(credential: PublicCheckinCredential): Record<string, string> {
     if (credential.type === 'cookie' && credential.cookie) {
       const headers: Record<string, string> = { Cookie: credential.cookie };
+      if (credential.accessToken) {
+        headers.Authorization = `Bearer ${normalizeAccessToken(credential.accessToken)}`;
+      }
       if (credential.platformUserId && Number.isFinite(credential.platformUserId)) {
         headers['New-Api-User'] = String(Math.trunc(credential.platformUserId));
       }
@@ -2748,10 +2833,14 @@ async function refreshBalanceForAccount(
   }
 
   const adapter = await createAdapterForAccount(db, resolved.site.platform, resolved.site.url, resolved.account.use_proxy === 1, resolved.site.name);
+  const previousCredential = JSON.stringify(resolved.credential);
   const result: BalanceResult = await adapter.getBalance(resolved.credential).catch((error) => ({
     success: false,
     errorMessage: error instanceof Error ? error.message : '余额刷新失败'
   }));
+  if (JSON.stringify(resolved.credential) !== previousCredential) {
+    await updateCredential(db, accountId, resolved.credential);
+  }
   const now = unixNow();
   if (result.success && typeof result.balance === 'number') {
     const baselineMode = options.baselineMode ?? 'recover';
@@ -2838,7 +2927,11 @@ export async function executeCheckin(db: D1Database, accountId: number, triggere
     await updateCredential(db, accountId, credential, 'access_token');
   }
 
+  const previousCredential = JSON.stringify(credential);
   const result = await adapter.checkin(credential);
+  if (JSON.stringify(credential) !== previousCredential) {
+    await updateCredential(db, accountId, credential);
+  }
   const status: PublicCheckinStatus = result.success ? 'success' : 'failed';
   let reward = result.reward ?? null;
   const balanceBefore = row.account.balance == null ? null : Number(row.account.balance);
@@ -2851,7 +2944,7 @@ export async function executeCheckin(db: D1Database, accountId: number, triggere
       if (balanceResult.success && typeof balanceResult.balance === 'number' && Number.isFinite(balanceResult.balance)) {
         balanceAfter = balanceResult.balance;
       }
-      if (reward == null && balanceResult.success) {
+      if (reward == null && balanceResult.success && result.inferRewardFromBalance !== false) {
         reward = inferPublicCheckinRewardFromBalanceDelta(balanceBefore, balanceResult.balance);
       }
     } catch {}
@@ -2942,7 +3035,7 @@ async function runCheckinAll(db: D1Database, triggeredBy: PublicCheckinTriggered
   return results;
 }
 
-async function testAccountConnection(db: D1Database, body: unknown): Promise<BalanceResult> {
+async function testAccountConnection(db: D1Database, body: unknown): Promise<BalanceResult & { credential?: PublicCheckinCredential }> {
   const input = validateAccountInput(body, true);
   const site = input.siteId
     ? await dbFirst<SiteRow>(db, 'SELECT * FROM public_checkin_sites WHERE id = ?', [input.siteId])
@@ -2959,8 +3052,12 @@ async function testAccountConnection(db: D1Database, body: unknown): Promise<Bal
     credential = { type: 'access_token', accessToken: login.accessToken };
   }
 
+  const previousCredential = JSON.stringify(credential);
   const result = await adapter.getBalance(credential);
-  if (result.success) return result;
+  if (result.success) return {
+    ...result,
+    ...(JSON.stringify(credential) !== previousCredential ? { credential } : {})
+  };
   return {
     success: false,
     errorMessage: `${result.errorMessage || '连接检测失败'}${describeCookieDiagnostics(credential, input.useProxy)}`

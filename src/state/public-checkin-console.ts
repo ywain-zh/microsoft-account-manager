@@ -123,7 +123,7 @@ function parseCredentialKey(key: string, platformUserId?: number): {
     }
   }
 
-  if (/^cookie\s*:/im.test(value) || /(?:^|;\s*)(session|acw_tc|cdn_sec_tc|acw_sc__v2)=/i.test(value)) {
+  if (/^cookie\s*:/im.test(value) || /(?:^|;\s*)(session|new_api_refresh|new_api_has_session|acw_tc|cdn_sec_tc|acw_sc__v2)=/i.test(value)) {
     return {
       credentialType: 'cookie',
       credential: {

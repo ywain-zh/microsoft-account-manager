@@ -8,7 +8,7 @@
     "dev:web": "vite",
     "dev:server": "node --watch --experimental-strip-types server/main.ts",
     "build:web": "vite build",
-    "build:server": "esbuild server/main.ts server/cli/migrate.ts server/cli/import-legacy.ts --bundle --platform=node --format=esm --target=node22 --external:better-sqlite3 --external:undici --external:imapflow --external:mailparser --external:nodemailer --outdir=build/server --outbase=server --entry-names=[dir]/[name] && node -e \"require('fs').copyFileSync('server/runtime/dian115_login_browser.py','build/server/dian115_login_browser.py')\"",
+    "build:server": "esbuild server/main.ts server/cli/migrate.ts server/cli/import-legacy.ts --bundle --platform=node --format=esm --target=node22 --external:better-sqlite3 --external:undici --external:imapflow --external:mailparser --external:nodemailer --outdir=build/server --outbase=server --entry-names=[dir]/[name] && node -e \"require('fs').copyFileSync('server/runtime/telegram_checkin.py','build/server/telegram_checkin.py')\"",
     "build": "npm run build:web && npm run build:server",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test:checkin": "esbuild tests/checkin-scheduler.test.ts tests/public-checkin.test.ts tests/glados-checkin.test.ts tests/dian115-checkin.test.ts tests/notifications.test.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=build/tests --out-extension:.js=.mjs && node --test build/tests/checkin-scheduler.test.mjs build/tests/public-checkin.test.mjs build/tests/glados-checkin.test.mjs build/tests/dian115-checkin.test.mjs build/tests/notifications.test.mjs",

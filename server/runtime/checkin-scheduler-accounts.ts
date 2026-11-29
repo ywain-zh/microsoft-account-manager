@@ -10,7 +10,7 @@ const tables: Record<CheckinProvider, { accounts: string; logs: string }> = {
   dian115: { accounts: 'dian115_checkin_accounts', logs: 'dian115_checkin_logs' }
 };
 
-export function schedulerAccountDependencies(db: D1Database): Pick<SchedulerDependencies, 'listAccounts' | 'inspect' | 'execute' | 'recordError' | 'betweenAccounts'> {
+export function schedulerAccountDependencies(db: D1Database): Pick<SchedulerDependencies, 'listAccounts' | 'inspect' | 'execute' | 'recover' | 'recordError' | 'betweenAccounts'> {
   return {
     async listAccounts() {
       const accounts: ScheduledAccount[] = [];
@@ -29,6 +29,7 @@ export function schedulerAccountDependencies(db: D1Database): Pick<SchedulerDepe
       const table = tables[account.provider];
       const row = await db.prepare(`SELECT status, checkin_enabled FROM ${table.accounts} WHERE id = ?`).bind(account.accountId).first<{ status: string; checkin_enabled: number }>();
       if (!row || row.status === 'disabled' || row.checkin_enabled !== 1) return { enabled: false };
+      if (account.provider === 'dian115') timezone = 'Asia/Shanghai';
       const nextDate = new Date(Date.parse(`${date}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
       const success = await db.prepare(`SELECT reward, reward_note FROM ${table.logs}
         WHERE account_id = ? AND status = 'success' AND executed_at >= ? AND executed_at < ? ORDER BY executed_at DESC, id DESC LIMIT 1`)
@@ -40,6 +41,9 @@ export function schedulerAccountDependencies(db: D1Database): Pick<SchedulerDepe
       if (account.provider === 'public') return executeCheckin(db, account.accountId, 'scheduler');
       if (account.provider === 'glados') return (await executeGladosCheckin(db, account.accountId, 'scheduler')).result;
       return (await executeDian115Checkin(db, account.accountId, 'scheduler')).result;
+    },
+    async recover(account) {
+      return (await executeDian115Checkin(db, account.accountId, 'scheduler', true)).result;
     },
     async recordError(account, message) {
       const table = tables[account.provider];

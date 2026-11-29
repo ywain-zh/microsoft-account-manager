@@ -9,6 +9,7 @@
 - 部署：预构建镜像 + 固定 tag + 服务器仅 `pull` / `up -d`
 
 ## 核心能力
+- MADREEL / dian115 Telegram 自动签到：[配置与授权说明](./TELEGRAM_CHECKIN.md)
 - 微软账号增删改查
 - 文本和文件批量导入账号
 - Graph / IMAP 模式邮件读取

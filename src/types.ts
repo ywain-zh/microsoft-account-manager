@@ -269,6 +269,7 @@ export interface PublicCheckinBalanceResult {
   success: boolean;
   balance?: number;
   errorMessage?: string;
+  credential?: PublicCheckinCredential;
 }
 
 export interface PublicCheckinRunResult {
@@ -425,7 +426,7 @@ export interface GladosTestResult {
 export type TranslationProvider = 'openai' | 'deeplx';
 
 export type Dian115CheckinMode = 'normal' | 'lucky';
-export type Dian115CredentialType = 'cookie' | 'password';
+export type Dian115CredentialType = 'telegram';
 export type Dian115CheckinStatus = 'success' | 'repeat' | 'failed';
 export type Dian115CheckinAccountStatus = 'active' | 'disabled' | 'error';
 
@@ -447,6 +448,23 @@ export interface Dian115CheckinAccount {
   lastError: string | null;
   createdAt: number;
   updatedAt: number;
+  apiId: number | null;
+  apiHashConfigured: boolean;
+  telegramConnected: boolean;
+  telegramUsername: string | null;
+  telegramUserId: string | null;
+  retryAt: number | null;
+}
+
+export interface Dian115TelegramStatus {
+  step: 'disconnected' | 'code' | 'password' | 'connected';
+  username: string | null;
+  userId: string | null;
+  expiresAt?: number;
+  retryAt: number | null;
+  ok?: boolean;
+  code?: string;
+  message?: string;
 }
 
 export interface Dian115CheckinLog {

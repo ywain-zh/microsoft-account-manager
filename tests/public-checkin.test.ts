@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Hono } from 'hono';
 
 import {
+  executeCheckin,
   parsePublicCheckinRewardAmount,
   registerPublicCheckinRoutes,
   publicCheckinTestHooks
@@ -311,6 +312,16 @@ class PublicCheckinMemoryStatement implements D1PreparedStatement {
       return { success: true, meta: { changes: row ? 1 : 0, rows_written: row ? 1 : 0 } };
     }
 
+    if (/UPDATE public_checkin_accounts\s+SET credential_type = \?/i.test(this.query)) {
+      const row = this.database.accounts.find((item) => item.id === Number(this.values[3]));
+      if (row) {
+        row.credential_type = this.values[0] as MemoryAccountRow['credential_type'];
+        row.credential_data = String(this.values[1]);
+        row.updated_at = Number(this.values[2]);
+      }
+      return { success: true, meta: { changes: row ? 1 : 0, rows_written: row ? 1 : 0 } };
+    }
+
     if (/UPDATE public_checkin_announcements\s+SET title = \?/i.test(this.query)) {
       const row = this.database.announcements.find((item) => item.id === Number(this.values[5]));
       if (row) {
@@ -534,6 +545,37 @@ test('normalizes cookie credential with injected platform user id', () => {
     cookie: 'session=abc',
     platformUserId: 77
   });
+});
+
+test('preserves Authorization separately from pasted Cookie headers', () => {
+  const credential = publicCheckinTestHooks.normalizeCredentialInput({
+    type: 'cookie',
+    cookie: 'Cookie: session=abc; new_api_has_session=1\nAuthorization: Bearer browser-access-token\nNew-Api-User: 77'
+  });
+
+  assert.deepEqual(credential, {
+    type: 'cookie',
+    cookie: 'session=abc; new_api_has_session=1',
+    accessToken: 'browser-access-token',
+    platformUserId: 77
+  });
+  assert.deepEqual(publicCheckinTestHooks.normalizeCredentialInput(credential), credential);
+});
+
+test('accepts a pasted Authorization header as an access token', () => {
+  const credential = publicCheckinTestHooks.normalizeCredentialInput({
+    type: 'access_token',
+    accessToken: 'Authorization: Bearer browser-access-token'
+  });
+  assert.equal(credential.accessToken, 'browser-access-token');
+});
+
+test('removes Set-Cookie attributes from a copied refresh Cookie', () => {
+  const credential = publicCheckinTestHooks.normalizeCredentialInput({
+    type: 'cookie',
+    cookie: 'new_api_refresh=refresh-old; Path=/api/user/auth; Expires=Tue, 29 Dec 2026 10:00:00 GMT; Max-Age=2592000; HttpOnly; SameSite=Strict'
+  });
+  assert.equal(credential.cookie, 'new_api_refresh=refresh-old');
 });
 
 test('encrypts and decrypts credentials with AES-256-GCM', () => {
@@ -1706,6 +1748,191 @@ test('Any Router cookie auth only sends Cookie and New-Api-User', () => {
     Cookie: 'session=abc; acw_sc__v2=shield',
     'New-Api-User': '174837'
   });
+});
+
+test('Any Router sends Cookie and Authorization together for browser sessions', () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const headers = (adapter as unknown as {
+    buildAuthHeaders(credential: unknown): Record<string, string>;
+  }).buildAuthHeaders({
+    type: 'cookie',
+    cookie: 'session=abc; new_api_has_session=1',
+    accessToken: 'browser-access-token',
+    platformUserId: 174837
+  });
+
+  assert.deepEqual(headers, {
+    Cookie: 'session=abc; new_api_has_session=1',
+    Authorization: 'Bearer browser-access-token',
+    'New-Api-User': '174837'
+  });
+});
+
+test('Any Router refreshes a browser session before visiting the profile', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const calls: Array<{ path: string; headers?: Record<string, string> }> = [];
+  (adapter as unknown as {
+    fetchJson: (path: string, init: { headers?: Record<string, string> }, onCookies?: (cookie: string) => void) => Promise<unknown>;
+  }).fetchJson = async (path, init, onCookies) => {
+    calls.push({ path, headers: init.headers });
+    if (path === '/api/user/auth/refresh') {
+      onCookies?.('new_api_refresh=refresh-rotated');
+      return { success: true, data: { access_token: 'browser-current' } };
+    }
+    return { success: true, data: { quota: 500000 } };
+  };
+  const credential = { type: 'cookie' as const, cookie: 'new_api_refresh=refresh-old', accessToken: '' };
+  const result = await adapter.checkin(credential);
+
+  assert.equal(result.success, true);
+  assert.equal(result.reward, null);
+  assert.equal(result.inferRewardFromBalance, false);
+  assert.match(result.rewardNote || '', /登录访问/);
+  assert.deepEqual(calls.map(x => x.path), ['/api/user/auth/refresh', '/api/user/self']);
+  assert.equal(calls[1].headers?.Authorization, 'Bearer browser-current');
+  assert.equal(credential.cookie, 'new_api_refresh=refresh-rotated');
+  assert.equal(credential.accessToken, 'browser-current');
+});
+
+test('Any Router refreshes once after a revoked browser access token', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const calls: string[] = [];
+  (adapter as unknown as {
+    fetchJson: (path: string) => Promise<unknown>;
+  }).fetchJson = async (path) => {
+    calls.push(path);
+    if (calls.length === 1) throw new Error('Unauthorized, invalid access token');
+    if (path === '/api/user/auth/refresh') return { success: true, data: { access_token: 'browser-current' } };
+    return { success: true, data: { quota: 500000 } };
+  };
+  const result = await adapter.getBalance({ type: 'cookie', cookie: 'new_api_refresh=refresh-old', accessToken: 'browser-revoked' });
+  assert.deepEqual(result, { success: true, balance: 1 });
+  assert.deepEqual(calls, ['/api/user/self', '/api/user/auth/refresh', '/api/user/self']);
+});
+
+test('Any Router does not claim a visit reward when browser renewal fails', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  (adapter as unknown as { fetchJson: () => Promise<unknown> }).fetchJson = async () => {
+    throw new Error('Unauthorized');
+  };
+  const result = await adapter.checkin({ type: 'cookie', cookie: 'new_api_refresh=expired' });
+  assert.equal(result.success, false);
+  assert.match(result.errorMessage || '', /重新登录/);
+});
+
+test('Any Router requires a browser session for daily visits with a nap token', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  (adapter as unknown as { fetchJson: () => Promise<unknown> }).fetchJson = async () => {
+    throw new Error('Must not call generic checkin endpoints');
+  };
+  const result = await adapter.checkin({ type: 'access_token', accessToken: 'nap_test' });
+  assert.equal(result.success, false);
+  assert.match(result.errorMessage || '', /浏览器.*会话/);
+});
+
+test('saves rotated browser credentials after an account balance refresh', async () => {
+  const { db } = await createPublicCheckinDb();
+  const { siteId, accountId } = await seedPublicCheckinAccount(db);
+  db.sites.find(x => x.id === siteId)!.url = 'https://anyrouter.top';
+  const row = db.accounts.find(x => x.id === accountId)!;
+  row.credential_type = 'cookie';
+  row.credential_data = publicCheckinTestHooks.encryptCredential(JSON.stringify({ type: 'cookie', cookie: 'new_api_refresh=old' }));
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const prototype = Object.getPrototypeOf(adapter);
+  const originalGetBalance = prototype.getBalance;
+  prototype.getBalance = async (credential: { cookie: string; accessToken?: string }) => {
+    credential.cookie = 'new_api_refresh=rotated';
+    credential.accessToken = 'browser-current';
+    return { success: true, balance: 1 };
+  };
+  try {
+    await publicCheckinTestHooks.refreshBalanceForAccount(db, accountId, { baselineMode: 'none' });
+    const saved = JSON.parse(publicCheckinTestHooks.decryptCredentialText(row.credential_data));
+    assert.equal(saved.cookie, 'new_api_refresh=rotated');
+    assert.equal(saved.accessToken, 'browser-current');
+  } finally {
+    prototype.getBalance = originalGetBalance;
+  }
+});
+
+test('Any Router visit does not infer a reward from a stale stored balance', async () => {
+  const { db } = await createPublicCheckinDb();
+  const { siteId, accountId } = await seedPublicCheckinAccount(db);
+  db.sites.find(x => x.id === siteId)!.url = 'https://anyrouter.top';
+  const row = db.accounts.find(x => x.id === accountId)!;
+  row.balance = 1;
+  row.credential_type = 'cookie';
+  row.credential_data = publicCheckinTestHooks.encryptCredential(JSON.stringify({ type: 'cookie', cookie: 'new_api_refresh=old' }));
+  const prototype = Object.getPrototypeOf(publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {}));
+  const originalGetBalance = prototype.getBalance;
+  prototype.getBalance = async () => ({ success: true, balance: 26 });
+  try {
+    const result = await executeCheckin(db, accountId, 'manual');
+    assert.equal(result.success, true);
+    assert.equal(result.reward, null);
+    assert.equal(result.balanceAfter, 26);
+    assert.equal(db.logs[0].reward, null);
+  } finally {
+    prototype.getBalance = originalGetBalance;
+  }
+});
+
+test('saves rotated session credentials even when a daily visit fails afterward', async () => {
+  const { db } = await createPublicCheckinDb();
+  const { siteId, accountId } = await seedPublicCheckinAccount(db);
+  db.sites.find(x => x.id === siteId)!.url = 'https://anyrouter.top';
+  const row = db.accounts.find(x => x.id === accountId)!;
+  row.credential_type = 'cookie';
+  row.credential_data = publicCheckinTestHooks.encryptCredential(JSON.stringify({ type: 'cookie', cookie: 'new_api_refresh=old' }));
+  const prototype = Object.getPrototypeOf(publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {}));
+  const originalCheckin = prototype.checkin;
+  prototype.checkin = async (credential: { cookie: string; accessToken?: string }) => {
+    credential.cookie = 'new_api_refresh=rotated';
+    credential.accessToken = 'browser-current';
+    return { success: false, errorMessage: 'Temporary profile failure' };
+  };
+  try {
+    const result = await executeCheckin(db, accountId, 'manual');
+    assert.equal(result.status, 'failed');
+    const saved = JSON.parse(publicCheckinTestHooks.decryptCredentialText(row.credential_data));
+    assert.equal(saved.cookie, 'new_api_refresh=rotated');
+    assert.equal(saved.accessToken, 'browser-current');
+  } finally {
+    prototype.checkin = originalCheckin;
+  }
+});
+
+test('retries an ACW challenge for access tokens without an initial Cookie', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const calls: Array<Record<string, string>> = [];
+  (adapter as unknown as {
+    requestText: (path: string, init: { headers?: Record<string, string> }) => Promise<unknown>;
+  }).requestText = async (_path, init) => {
+    calls.push(init.headers || {});
+    return calls.length === 1 ? {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Map([['content-type', 'text/html']]),
+      setCookieHeaders: ['acw_tc=shield; Path=/', 'cdn_sec_tc=cdn; Path=/'],
+      text: '<html><script>var arg1="0123456789ABCDEF0123456789ABCDEF01234567";</script></html>'
+    } : {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Map([['content-type', 'application/json']]),
+      setCookieHeaders: [],
+      text: JSON.stringify({ success: true, data: { quota: 500000 } })
+    };
+  };
+
+  const result = await adapter.getBalance({ type: 'access_token', accessToken: 'nap-test' });
+  assert.deepEqual(result, { success: true, balance: 1 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].Authorization, 'Bearer nap-test');
+  assert.match(calls[1].Cookie, /acw_tc=shield/);
+  assert.match(calls[1].Cookie, /cdn_sec_tc=cdn/);
+  assert.match(calls[1].Cookie, /acw_sc__v2=[0-9a-f]{40}/);
 });
 
 test('Any Router adapter is still selected when stored platform is NewAPI', () => {

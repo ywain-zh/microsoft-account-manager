@@ -198,10 +198,11 @@
                     <strong>{{ row.account.points != null ? row.account.points : '—' }}</strong>
                     <span class="asset-unit">积分</span>
                     <span
-                      v-if="row.account.todayRewardPoints != null && row.account.todayRewardPoints > 0"
-                      class="asset-delta is-up"
+                      v-if="row.account.todayRewardPoints != null"
+                      class="asset-delta"
+                      :class="row.account.todayRewardPoints > 0 ? 'is-up' : row.account.todayRewardPoints < 0 ? 'is-down' : ''"
                       title="今日签到获得"
-                    >+{{ row.account.todayRewardPoints }}</span>
+                    >{{ row.account.todayRewardPoints > 0 ? '+' : '' }}{{ row.account.todayRewardPoints }}</span>
                   </span>
                 </div>
               </td>
@@ -447,7 +448,7 @@
 或 {"username":"username","password":"password"}'
             />
             <template #feedback>
-              会自动识别 cookie、access_token、username/password，服务端加密保存。
+              会自动识别 Cookie、Authorization、访问令牌和用户名/密码。Any Router 自动续期需包含 new_api_refresh Cookie，服务端加密保存。
             </template>
           </n-form-item>
 
@@ -512,66 +513,26 @@
       </n-form>
 
       <n-form v-else-if="accountKind === 'dian115'" label-placement="top" class="account-form designed-form dian115-form" autocomplete="off">
-        <div class="form-autofill-guard" aria-hidden="true">
-          <input type="text" tabindex="-1" autocomplete="username" name="dian115-autofill-username" />
-          <input type="password" tabindex="-1" autocomplete="new-password" name="dian115-autofill-password" />
-        </div>
-
         <section class="form-section">
-          <h3 class="form-section-title"><UserPlusGlyph />账号信息</h3>
-          <n-form-item label="账号名称">
-            <n-input v-model:value="dian115Form.label" placeholder="例如：dian115 主号" />
-          </n-form-item>
-
+          <h3 class="form-section-title"><UserPlusGlyph />MADREEL · Telegram 签到</h3>
+          <n-form-item label="账号名称"><n-input v-model:value="dian115Form.label" placeholder="例如：dian115 主号" /></n-form-item>
           <div class="form-grid">
-            <n-form-item label="登录方式">
-              <n-radio-group v-model:value="dian115Form.credentialType">
-                <n-radio value="password">邮箱密码</n-radio>
-                <n-radio value="cookie">Cookie</n-radio>
-              </n-radio-group>
-            </n-form-item>
-            <n-form-item label="签到模式">
-              <n-radio-group v-model:value="dian115Form.checkinMode">
-                <n-radio value="normal">普通签到</n-radio>
-                <n-radio value="lucky">运气签到</n-radio>
-              </n-radio-group>
+            <n-form-item label="Telegram api_id"><n-input v-model:value="dian115Form.apiId" placeholder="从 my.telegram.org 获取" :input-props="{ inputmode: 'numeric', autocomplete: 'off' }" /></n-form-item>
+            <n-form-item :label="editingDian115Account?.apiHashConfigured ? 'api_hash（留空保留）' : 'Telegram api_hash'">
+              <SecretInput v-model:value="dian115Form.apiHash" placeholder="32 位 api_hash，服务端加密保存" :input-props="{ autocomplete: 'new-password', spellcheck: false }" />
             </n-form-item>
           </div>
-
-          <template v-if="dian115Form.credentialType === 'password'">
-            <div class="form-grid">
-              <n-form-item label="邮箱">
-                <n-input
-                  v-model:value="dian115Form.email"
-                  placeholder="登录 m.dian115.com 使用的邮箱"
-                  :input-props="{ autocomplete: 'off', name: 'dian115-email', spellcheck: false }"
-                />
-              </n-form-item>
-              <n-form-item :label="editingDian115Account ? '密码（留空则不修改）' : '密码'">
-                <SecretInput
-                  v-model:value="dian115Form.password"
-                  placeholder="登录密码，服务端加密保存"
-                  :input-props="accountDian115PasswordInputProps"
-                />
-              </n-form-item>
-            </div>
-          </template>
-
-          <n-form-item v-else :label="editingDian115Account ? 'Cookie（留空则不修改）' : 'Cookie'">
-            <SecretInput
-              v-model:value="dian115Form.cookie"
-              placeholder="从浏览器 m.dian115.com 的 Network → 请求头 → Cookie 复制完整内容"
-              :input-props="accountDian115CookieInputProps"
-            />
-          </n-form-item>
+          <p class="form-help">在 <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a> 的 API development tools 创建应用。保存配置后连接个人 Telegram 账号。</p>
+          <n-form-item label="签到模式"><n-radio-group v-model:value="dian115Form.checkinMode"><n-radio value="normal">普通签到 /qd</n-radio><n-radio value="lucky">运气签到 /lqd</n-radio></n-radio-group></n-form-item>
         </section>
-
+        <Dian115TelegramConnection :account-id="editingDian115Account?.id" :connected="editingDian115Account?.telegramConnected" @changed="refreshDian115Connection" />
         <section class="form-section">
           <h3 class="form-section-title"><GearGlyph />账号选项</h3>
           <div class="switch-row">
-            <n-checkbox v-model:checked="dian115Form.checkinEnabled">启用自动签到</n-checkbox>
+            <n-checkbox v-model:checked="dian115Form.checkinEnabled" :disabled="!editingDian115Account?.telegramConnected">启用自动签到</n-checkbox>
             <n-checkbox v-model:checked="dian115Form.useProxy">使用系统代理</n-checkbox>
           </div>
+          <p class="form-help">授权后先检测门户绑定，再开启自动签到。结果未确认时暂停自动重发。</p>
         </section>
       </n-form>
 
@@ -590,15 +551,16 @@
         <div v-if="accountKind !== 'pokemon'" class="modal-footer">
           <n-button
             :loading="connectionTesting"
+            :disabled="accountKind === 'dian115' && dian115Saving"
             @click="accountKind === 'glados' ? testGladosConnection() : accountKind === 'dian115' ? testDian115Connection() : testFormConnection()"
           >
             检测连接
           </n-button>
           <div class="modal-footer-actions">
-            <n-button @click="accountModalVisible = false">取消</n-button>
+            <n-button :disabled="accountKind === 'dian115' && dian115Saving" @click="accountModalVisible = false">{{ accountKind === 'dian115' ? '关闭' : '取消' }}</n-button>
             <n-button
               type="primary"
-              :loading="accountSaving"
+              :loading="accountKind === 'dian115' ? dian115Saving : accountSaving"
               @click="accountKind === 'glados' ? submitGladosAccount() : accountKind === 'dian115' ? submitDian115Account() : submitAccount()"
             >
               保存
@@ -896,6 +858,7 @@ import {
 import SecretInput from '../components/SecretInput.vue';
 import { ClockGlyph, GearGlyph, InfoGlyph, KeyGlyph, LinkGlyph, ListGlyph, MegaphoneGlyph, RetryGlyph, SlidersGlyph, UserPlusGlyph } from '../components/icons';
 import PokemonRenewalView from './PokemonRenewalView.vue';
+import Dian115TelegramConnection from '../components/Dian115TelegramConnection.vue';
 import { api } from '../api';
 import { usePublicCheckinConsole } from '../state/public-checkin-console';
 import { renderPublicCheckinAnnouncementContent } from '../utils/public-checkin-announcements';
@@ -912,8 +875,7 @@ import type {
   GladosExchangePlan,
   Dian115CheckinAccount,
   Dian115CheckinLogResponse,
-  Dian115CheckinMode,
-  Dian115CredentialType
+  Dian115CheckinMode
 } from '../types';
 
 const { dialog, message } = createDiscreteApi(['dialog', 'message']);
@@ -1038,18 +1000,6 @@ const accountGladosCookieInputProps = {
   spellcheck: false
 };
 
-const accountDian115CookieInputProps = {
-  autocomplete: 'new-password',
-  name: 'dian115-checkin-cookie',
-  spellcheck: false
-};
-
-const accountDian115PasswordInputProps = {
-  autocomplete: 'new-password',
-  name: 'dian115-checkin-password',
-  spellcheck: false
-};
-
 const gladosForm = reactive({
   label: '',
   cookie: '',
@@ -1060,15 +1010,10 @@ const gladosForm = reactive({
 });
 
 const dian115Form = reactive({
-  label: '',
-  credentialType: 'password' as Dian115CredentialType,
-  cookie: '',
-  email: '',
-  password: '',
-  checkinMode: 'normal' as Dian115CheckinMode,
-  checkinEnabled: true,
-  useProxy: false
+  label: '', apiId: '', apiHash: '', checkinMode: 'lucky' as Dian115CheckinMode,
+  checkinEnabled: false, useProxy: false
 });
+const dian115Saving = ref(false);
 
 const dian115CheckinModeOptions: Array<{ label: string; value: Dian115CheckinMode }> = [
   { label: '普通签到', value: 'normal' },
@@ -1447,14 +1392,7 @@ function resetGladosForm(): void {
 }
 
 function resetDian115Form(): void {
-  dian115Form.label = '';
-  dian115Form.credentialType = 'password';
-  dian115Form.cookie = '';
-  dian115Form.email = '';
-  dian115Form.password = '';
-  dian115Form.checkinMode = 'normal';
-  dian115Form.checkinEnabled = true;
-  dian115Form.useProxy = false;
+  Object.assign(dian115Form, { label: '', apiId: '', apiHash: '', checkinMode: 'lucky', checkinEnabled: false, useProxy: false });
 }
 
 function openCreateModal(): void {
@@ -1679,85 +1617,66 @@ async function submitGladosAccount(): Promise<void> {
 }
 
 async function submitDian115Account(): Promise<void> {
+  if (dian115Saving.value) return;
   if (!dian115Form.label.trim()) {
     message.warning('请输入账号名称');
     return;
   }
-  if (dian115Form.credentialType === 'password') {
-    if (!dian115Form.email.trim()) {
-      message.warning('请输入登录邮箱');
-      return;
-    }
-    if (!editingDian115Account.value && !dian115Form.password) {
-      message.warning('请输入登录密码');
-      return;
-    }
-  } else if (!editingDian115Account.value && !dian115Form.cookie.trim()) {
-    message.warning('请输入 dian115 Cookie');
+  if (!/^\d+$/.test(dian115Form.apiId)) {
+    message.warning('请输入有效的 api_id');
     return;
   }
+  if (!editingDian115Account.value?.apiHashConfigured && !dian115Form.apiHash.trim()) {
+    message.warning('请输入 api_hash');
+    return;
+  }
+  dian115Saving.value = true;
   try {
-    if (editingDian115Account.value) {
-      const payload: Parameters<typeof api.updateDian115CheckinAccount>[1] = {
-        label: dian115Form.label.trim(),
-        credentialType: dian115Form.credentialType,
-        checkinMode: dian115Form.checkinMode,
-        checkinEnabled: dian115Form.checkinEnabled,
-        useProxy: dian115Form.useProxy
-      };
-      if (dian115Form.credentialType === 'password') {
-        payload.email = dian115Form.email.trim();
-        if (dian115Form.password) payload.password = dian115Form.password;
-      } else if (dian115Form.cookie.trim()) {
-        payload.cookie = dian115Form.cookie.trim();
-      }
-      await api.updateDian115CheckinAccount(editingDian115Account.value.id, payload);
-    } else {
-      await api.createDian115CheckinAccount({
-        label: dian115Form.label.trim(),
-        credentialType: dian115Form.credentialType,
-        cookie: dian115Form.credentialType === 'cookie' ? dian115Form.cookie.trim() : undefined,
-        email: dian115Form.credentialType === 'password' ? dian115Form.email.trim() : undefined,
-        password: dian115Form.credentialType === 'password' ? dian115Form.password : undefined,
-        checkinMode: dian115Form.checkinMode,
-        checkinEnabled: dian115Form.checkinEnabled,
-        useProxy: dian115Form.useProxy
-      });
-    }
-    accountModalVisible.value = false;
+    const payload = {
+      label: dian115Form.label.trim(),
+      apiId: Number(dian115Form.apiId),
+      apiHash: dian115Form.apiHash.trim() || undefined,
+      checkinMode: dian115Form.checkinMode,
+      checkinEnabled: dian115Form.checkinEnabled,
+      useProxy: dian115Form.useProxy
+    };
+    const saved = editingDian115Account.value
+      ? await api.updateDian115CheckinAccount(editingDian115Account.value.id, payload)
+      : await api.createDian115CheckinAccount({ ...payload, apiHash: dian115Form.apiHash.trim() });
+    editingDian115Account.value = saved;
+    dian115Form.apiHash = '';
+    dian115Form.checkinEnabled = saved.checkinEnabled;
+    accountKindLocked.value = true;
+    message.success(saved.telegramConnected ? '配置已保存' : '配置已保存，请连接 Telegram');
     await reloadDian115Accounts();
   } catch (error) {
-    message.error(error instanceof Error ? error.message : '保存失败');
+    handleApiError(error);
+  } finally {
+    dian115Saving.value = false;
   }
 }
-
-/** 添加弹框里的「检测连接」：无需保存，用填写的信息直接验证（只读，不触发签到）。 */
-async function testDian115Connection(): Promise<void> {
-  if (dian115Form.credentialType === 'password') {
-    if (!dian115Form.email.trim() || !dian115Form.password) {
-      message.warning('请先填写邮箱和密码，再进行检测');
-      return;
+async function refreshDian115Connection(): Promise<void> {
+  await reloadDian115Accounts();
+  const id = editingDian115Account.value?.id;
+  if (id) {
+    const row = dian115Accounts.value.find(a => a.id === id);
+    if (row) {
+      editingDian115Account.value = row;
+      dian115Form.checkinEnabled = row.checkinEnabled;
     }
-  } else if (!dian115Form.cookie.trim()) {
-    message.warning('请先填写 Cookie，再进行检测');
+  }
+}
+async function testDian115Connection(): Promise<void> {
+  if (!editingDian115Account.value) {
+    message.warning('请先保存配置并连接 Telegram');
     return;
   }
   connectionTesting.value = true;
   try {
-    const result = await api.testDian115Cookie({
-      credentialType: dian115Form.credentialType,
-      cookie: dian115Form.credentialType === 'cookie' ? dian115Form.cookie.trim() : undefined,
-      email: dian115Form.credentialType === 'password' ? dian115Form.email.trim() : undefined,
-      password: dian115Form.credentialType === 'password' ? dian115Form.password : undefined,
-      useProxy: dian115Form.useProxy
-    });
-    if (result.success) {
-      const who = result.nickname || result.email || '未知用户';
-      const points = result.points != null ? `${result.points} 积分` : '积分未知';
-      message.success(`连接正常 · ${who} · ${points}`);
-    } else {
-      message.error(result.message || '连接失败');
-    }
+    const result = await api.testDian115Connection(editingDian115Account.value.id);
+    if (result.success) message.success(`连接正常 · ${result.nickname || 'Telegram'} · ${result.points ?? '未知'} 积分`);
+    else message.error(result.message);
+    await refreshDian115Connection();
   } catch (error) {
     handleApiError(error);
   } finally {
@@ -1808,23 +1727,15 @@ async function openEditDian115Modal(row: Dian115CheckinAccount): Promise<void> {
   editingDian115Account.value = row;
   accountKind.value = 'dian115';
   accountKindLocked.value = true;
-  dian115Form.label = row.label;
-  dian115Form.credentialType = row.credentialType;
-  dian115Form.cookie = '';
-  dian115Form.email = row.email || '';
-  dian115Form.password = '';
-  dian115Form.checkinMode = row.checkinMode;
-  dian115Form.checkinEnabled = row.checkinEnabled;
-  dian115Form.useProxy = row.useProxy;
+  Object.assign(dian115Form, {
+    label: row.label,
+    apiId: row.apiId ? String(row.apiId) : '',
+    apiHash: '',
+    checkinMode: row.checkinMode,
+    checkinEnabled: row.checkinEnabled,
+    useProxy: row.useProxy
+  });
   accountModalVisible.value = true;
-  if (row.credentialType === 'cookie') {
-    try {
-      const credential = await api.getDian115CheckinCredential(row.id);
-      dian115Form.cookie = credential.cookie;
-    } catch (error) {
-      handleApiError(error);
-    }
-  }
 }
 
 async function testDian115Row(row: Dian115CheckinAccount): Promise<void> {
@@ -1848,7 +1759,9 @@ async function testDian115Row(row: Dian115CheckinAccount): Promise<void> {
 async function runDian115AccountCheckin(row: Dian115CheckinAccount): Promise<void> {
   await withDian115Busy(row.id, 'checkin', async () => {
     try {
-      await api.runDian115Checkin(row.id);
+      const run = await api.runDian115Checkin(row.id);
+      if (run.result.success) message.success(run.result.rewardNote || '今日签到已确认');
+      else message.error(run.result.errorMessage || '签到结果未确认');
       await reloadDian115Accounts();
     } catch (error) {
       handleApiError(error);
@@ -1986,7 +1899,12 @@ async function openEditModal(row: PublicCheckinAccount): Promise<void> {
   accountModalVisible.value = true;
   try {
     const credential = await api.getPublicCheckinCredential(row.id);
-    if (credential.credential.type === 'cookie') accountForm.key = credential.credential.cookie || '';
+    if (credential.credential.type === 'cookie') {
+      accountForm.key = [
+        `Cookie: ${credential.credential.cookie || ''}`,
+        credential.credential.accessToken ? `Authorization: Bearer ${credential.credential.accessToken}` : ''
+      ].filter(Boolean).join('\n');
+    }
     if (credential.credential.type === 'access_token') accountForm.key = credential.credential.accessToken || '';
     if (credential.credential.type === 'password') {
       accountForm.key = JSON.stringify({
@@ -2027,6 +1945,12 @@ async function testFormConnection(): Promise<void> {
       credential: payload.credential,
       useProxy: payload.useProxy
     });
+    if (result.credential?.type === 'cookie') {
+      accountForm.key = [
+        `Cookie: ${result.credential.cookie || ''}`,
+        result.credential.accessToken ? `Authorization: Bearer ${result.credential.accessToken}` : ''
+      ].filter(Boolean).join('\n');
+    }
     (result.success ? message.success : message.error)(
       result.success ? `连接成功，余额：${formatMoney(result.balance)}` : `连接失败：${result.errorMessage || '未知原因'}`
     );
