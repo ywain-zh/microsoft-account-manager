@@ -5,15 +5,15 @@ import SecretInput from './SecretInput.vue';
 import { api } from '../api';
 import type { Dian115TelegramStatus } from '../types';
 
-const props = defineProps<{ accountId?: number; connected?: boolean }>();
-const emit = defineEmits<{ changed: [] }>();
+const props = defineProps<{ accountId?: number; connected?: boolean; phone?: string }>();
+const emit = defineEmits<{ changed: []; 'update:phone': [value: string] }>();
 const status = ref<Dian115TelegramStatus>({
   step: 'disconnected',
   username: null,
   userId: null,
   retryAt: null,
 });
-const phone = ref('');
+const phone = computed({ get: () => props.phone || '', set: value => emit('update:phone', value) });
 const code = ref('');
 const password = ref('');
 const busy = ref(false);
@@ -42,6 +42,7 @@ async function refresh() {
   if (!props.accountId) return;
   try {
     status.value = await api.getDian115TelegramStatus(props.accountId);
+    if (!phone.value && status.value.phone) phone.value = status.value.phone;
   } catch (e) {
     error.value = e instanceof Error ? e.message : '读取连接状态失败';
   }
@@ -79,7 +80,6 @@ async function login(step: 'start' | 'code' | 'password') {
     status.value = result;
     if (result.ok === false) error.value = result.message || '登录失败';
     if (result.step === 'connected') {
-      phone.value = '';
       emit('changed');
     }
   } catch (e) {

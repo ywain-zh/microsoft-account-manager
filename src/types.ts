@@ -453,6 +453,7 @@ export interface Dian115CheckinAccount {
   telegramConnected: boolean;
   telegramUsername: string | null;
   telegramUserId: string | null;
+  telegramPhone: string | null;
   retryAt: number | null;
 }
 
@@ -460,6 +461,7 @@ export interface Dian115TelegramStatus {
   step: 'disconnected' | 'code' | 'password' | 'connected';
   username: string | null;
   userId: string | null;
+  phone?: string | null;
   expiresAt?: number;
   retryAt: number | null;
   ok?: boolean;

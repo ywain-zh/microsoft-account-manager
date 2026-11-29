@@ -23,6 +23,7 @@ function fixture(t: test.TestContext) {
     '0026_dian115_checkin.sql',
     '0027_dian115_password_auth.sql',
     '0029_dian115_telegram.sql',
+    '0030_dian115_telegram_phone.sql',
   ])
     db.raw.exec(readFileSync(join(process.cwd(), 'migrations', name), 'utf8'));
   const app = new Hono<any>();
@@ -136,6 +137,56 @@ test('configuration saves without login or secret disclosure', async (t) => {
   assert.equal((await f.req(`/accounts/${id}/credential`, undefined, 'GET')).data.apiHashConfigured, true);
   assert.equal('session' in account, false);
 });
+
+test('changing the proxy preserves the authorized session and auto checkin', async (t) => {
+  const f = fixture(t);
+  const id = await f.create();
+  await f.connect(id);
+  const before = f.db.raw.prepare('SELECT telegram_session_data FROM dian115_checkin_accounts WHERE id=?').get(id) as any;
+  const calls = f.calls.length;
+  const changed = await f.req(`/accounts/${id}`, { useProxy: true }, 'PUT');
+  assert.equal(changed.data.telegramConnected, true);
+  assert.equal(changed.data.checkinEnabled, true);
+  const direct = await f.req(`/accounts/${id}`, { useProxy: false }, 'PUT');
+  assert.equal(direct.data.telegramConnected, true);
+  assert.equal(direct.data.useProxy, false);
+  assert.equal(f.calls.length, calls);
+  const after = f.db.raw.prepare('SELECT telegram_session_data FROM dian115_checkin_accounts WHERE id=?').get(id) as any;
+  assert.equal(after.telegram_session_data, before.telegram_session_data);
+});
+
+test('editing returns saved api_hash and phone while session stays private', async (t) => {
+  const f = fixture(t);
+  const id = await f.create();
+  await f.req(`/accounts/${id}`, { phone: '+86 13800000000' }, 'PUT');
+  const credential = (await f.req(`/accounts/${id}/credential`, undefined, 'GET')).data;
+  assert.equal(credential.apiHash, 'a'.repeat(32));
+  assert.equal(credential.phone, '+8613800000000');
+  assert.equal('session' in credential, false);
+  const row = f.db.raw.prepare('SELECT telegram_phone,telegram_api_hash_data FROM dian115_checkin_accounts WHERE id=?').get(id) as any;
+  assert.equal(row.telegram_phone, credential.phone);
+  assert.ok(!row.telegram_api_hash_data.includes(credential.apiHash));
+});
+
+test('authorized login persists the phone but not the verification code', async (t) => {
+  const f = fixture(t);
+  const id = await f.create();
+  await f.connect(id);
+  const account = (await f.req('/accounts', undefined, 'GET')).data[0];
+  assert.equal(account.telegramPhone, '+8613800000000');
+  const status = (await f.req(`/accounts/${id}/telegram/status`, undefined, 'GET')).data;
+  assert.equal(status.phone, account.telegramPhone);
+  assert.ok(!JSON.stringify(f.db.raw.prepare('SELECT * FROM dian115_checkin_accounts').all()).includes('ephemeral-code-hash'));
+});
+
+test('changing application credentials still retires the existing authorization', async (t) => {
+  const f = fixture(t);
+  const id = await f.create();
+  await f.connect(id);
+  const changed = await f.req(`/accounts/${id}`, { apiHash: 'b'.repeat(32) }, 'PUT');
+  assert.equal(changed.data.telegramConnected, false);
+  assert.equal(changed.data.checkinEnabled, false);
+});
 test('login bad code and expiry never persist transient secrets', async (t) => {
   const f = fixture(t);
   const id = await f.create();
@@ -212,6 +263,8 @@ test('parser requires explicit success and preserves signed rewards', () => {
   assert.equal(parseMadreelReply('签到完成，倒霉签 -5 积分', 'checkin').reward, -5);
   assert.equal(parseMadreelReply('今天已经签到过了', 'checkin').outcome, 'repeat');
   assert.equal(parseMadreelReply('余额：1,234 积分', 'profile').points, 1234);
+  assert.equal(parseMadreelReply('💰 当前积分: <b>2921</b>', 'profile').outcome, 'profile');
+  assert.equal(parseMadreelReply('💰 当前积分: <b>2921</b>', 'profile').points, 2921);
 });
 
 test('parses current MADREEL lucky payout format without treating multipliers as rewards', () => {

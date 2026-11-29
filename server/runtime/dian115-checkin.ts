@@ -48,6 +48,7 @@ export interface Dian115TelegramStatus {
   step: 'disconnected' | 'code' | 'password' | 'connected';
   username: string | null;
   userId: string | null;
+  phone: string | null;
   expiresAt?: number;
   retryAt: number | null;
   message?: string;
@@ -75,6 +76,7 @@ interface AccountRow {
   telegram_session_data: string | null;
   telegram_user_id: string | null;
   telegram_username: string | null;
+  telegram_phone: string | null;
   telegram_retry_at: number | null;
 }
 export interface Dian115CheckinAccount {
@@ -100,6 +102,7 @@ export interface Dian115CheckinAccount {
   telegramConnected: boolean;
   telegramUsername: string | null;
   telegramUserId: string | null;
+  telegramPhone: string | null;
   retryAt: number | null;
 }
 export interface Dian115CheckinLog {
@@ -201,6 +204,12 @@ function apiHashOf(v: unknown) {
     throw new HTTPException(400, { message: 'api_hash 应为 32 位十六进制字符串' });
   return hash;
 }
+function phoneOf(v: unknown): string | null {
+  const phone = text(v).replace(/\s/g, '');
+  if (!phone) return null;
+  if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw new HTTPException(400, { message: '请输入包含国际区号的完整手机号' });
+  return phone;
+}
 function pending(id: number) {
   const p = logins.get(id);
   if (p && p.expiresAt <= clock()) {
@@ -215,6 +224,7 @@ function statusOf(row: AccountRow): Dian115TelegramStatus {
     step: p?.step || (row.telegram_session_data ? 'connected' : 'disconnected'),
     username: row.telegram_username,
     userId: row.telegram_user_id,
+    phone: row.telegram_phone || null,
     expiresAt: p?.expiresAt,
     retryAt: row.telegram_retry_at,
   };
@@ -243,6 +253,7 @@ function publicAccount(row: AccountRow): Dian115CheckinAccount {
     telegramConnected: Boolean(row.telegram_session_data),
     telegramUsername: row.telegram_username,
     telegramUserId: row.telegram_user_id,
+    telegramPhone: row.telegram_phone || null,
     retryAt: row.telegram_retry_at,
   };
 }
@@ -266,6 +277,7 @@ async function saveAccount(db: D1Database, body: Record<string, unknown>, id?: n
   const apiId = body.apiId === undefined && current ? current.telegram_api_id : apiIdOf(body.apiId);
   const hash = text(body.apiHash).trim();
   const hashData = hash ? encryptPublicCheckinSecret(apiHashOf(hash)) : current?.telegram_api_hash_data;
+  const phone = body.phone === undefined ? current?.telegram_phone || null : phoneOf(body.phone);
   if (!apiId || !hashData) throw new HTTPException(400, { message: '请先配置 Telegram api_id 和 api_hash' });
   const mode =
     body.checkinMode === undefined && current
@@ -282,7 +294,7 @@ async function saveAccount(db: D1Database, body: Record<string, unknown>, id?: n
       (hash &&
         (!current.telegram_api_hash_data ||
           hash !== decryptPublicCheckinSecret(current.telegram_api_hash_data))) ||
-      proxy !== current.use_proxy);
+      Boolean(current.telegram_phone && phone && phone !== current.telegram_phone));
   const enabled = changed
     ? 0
     : body.checkinEnabled === undefined
@@ -306,15 +318,15 @@ async function saveAccount(db: D1Database, body: Record<string, unknown>, id?: n
   if (id) {
     await run(
       db,
-      `UPDATE dian115_checkin_accounts SET label=?, telegram_api_id=?, telegram_api_hash_data=?, checkin_mode=?, checkin_enabled=?, use_proxy=?, updated_at=? WHERE id=?`,
-      [label, apiId, hashData, mode, enabled, proxy, clock(), id],
+      `UPDATE dian115_checkin_accounts SET label=?, telegram_api_id=?, telegram_api_hash_data=?, telegram_phone=?, checkin_mode=?, checkin_enabled=?, use_proxy=?, updated_at=? WHERE id=?`,
+      [label, apiId, hashData, phone, mode, enabled, proxy, clock(), id],
     );
     if (changed) await clearSession(db, id);
   } else {
     const result = await run(
       db,
-      `INSERT INTO dian115_checkin_accounts (label, cookie_data, checkin_mode, checkin_enabled, use_proxy, telegram_api_id, telegram_api_hash_data, created_at, updated_at) VALUES (?, '', ?, 0, ?, ?, ?, ?, ?)`,
-      [label, mode, proxy, apiId, hashData, clock(), clock()],
+      `INSERT INTO dian115_checkin_accounts (label, cookie_data, checkin_mode, checkin_enabled, use_proxy, telegram_api_id, telegram_api_hash_data, telegram_phone, created_at, updated_at) VALUES (?, '', ?, 0, ?, ?, ?, ?, ?, ?)`,
+      [label, mode, proxy, apiId, hashData, phone, clock(), clock()],
     );
     id = Number(result.meta.last_row_id);
   }
@@ -401,6 +413,7 @@ async function login(
     input.session = '';
     // Reauthorizing retires the old local session and leaves auto checkin disabled.
     await clearSession(db, id);
+    await run(db, 'UPDATE dian115_checkin_accounts SET telegram_phone=? WHERE id=?', [phone, id]);
     p = { phone, session: '', phoneCodeHash: '', step: 'code', expiresAt: clock() + 600 };
   } else {
     if (!p)
@@ -469,11 +482,12 @@ async function login(
     }
     await run(
       db,
-      `UPDATE dian115_checkin_accounts SET telegram_session_data=?, telegram_user_id=?, telegram_username=?, telegram_retry_at=NULL, status='active', last_error=NULL, updated_at=? WHERE id=?`,
+      `UPDATE dian115_checkin_accounts SET telegram_session_data=?, telegram_user_id=?, telegram_username=?, telegram_phone=?, telegram_retry_at=NULL, status='active', last_error=NULL, updated_at=? WHERE id=?`,
       [
         encryptPublicCheckinSecret(result.session),
         result.userId,
         result.username || result.userId,
+        phoneOf(result.phone || p?.phone || row.telegram_phone),
         clock(),
         id,
       ],
@@ -831,7 +845,12 @@ export function registerDian115CheckinRoutes(app: Hono<any>): void {
   });
   app.get(`${PREFIX}/accounts/:id/credential`, async (c) => {
     const row = await account(c.env.DB, idOf(c.req.param('id')));
-    return c.json({ apiId: row.telegram_api_id, apiHashConfigured: Boolean(row.telegram_api_hash_data) });
+    return c.json({
+      apiId: row.telegram_api_id,
+      apiHashConfigured: Boolean(row.telegram_api_hash_data),
+      apiHash: row.telegram_api_hash_data ? decryptPublicCheckinSecret(row.telegram_api_hash_data) : '',
+      phone: row.telegram_phone || null
+    });
   });
   app.post(`${PREFIX}/test`, async (c) => {
     const body = await bodyOf(c);

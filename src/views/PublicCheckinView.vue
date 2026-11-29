@@ -518,14 +518,14 @@
           <n-form-item label="账号名称"><n-input v-model:value="dian115Form.label" placeholder="例如：dian115 主号" /></n-form-item>
           <div class="form-grid">
             <n-form-item label="Telegram api_id"><n-input v-model:value="dian115Form.apiId" placeholder="从 my.telegram.org 获取" :input-props="{ inputmode: 'numeric', autocomplete: 'off' }" /></n-form-item>
-            <n-form-item :label="editingDian115Account?.apiHashConfigured ? 'api_hash（留空保留）' : 'Telegram api_hash'">
-              <SecretInput v-model:value="dian115Form.apiHash" placeholder="32 位 api_hash，服务端加密保存" :input-props="{ autocomplete: 'new-password', spellcheck: false }" />
+            <n-form-item label="Telegram api_hash">
+              <n-input v-model:value="dian115Form.apiHash" placeholder="32 位 api_hash" :input-props="{ autocomplete: 'off', spellcheck: false }" />
             </n-form-item>
           </div>
           <p class="form-help">在 <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">my.telegram.org</a> 的 API development tools 创建应用。保存配置后连接个人 Telegram 账号。</p>
           <n-form-item label="签到模式"><n-radio-group v-model:value="dian115Form.checkinMode"><n-radio value="normal">普通签到 /qd</n-radio><n-radio value="lucky">运气签到 /lqd</n-radio></n-radio-group></n-form-item>
         </section>
-        <Dian115TelegramConnection :account-id="editingDian115Account?.id" :connected="editingDian115Account?.telegramConnected" @changed="refreshDian115Connection" />
+        <Dian115TelegramConnection v-model:phone="dian115Form.phone" :account-id="editingDian115Account?.id" :connected="editingDian115Account?.telegramConnected" @changed="refreshDian115Connection" />
         <section class="form-section">
           <h3 class="form-section-title"><GearGlyph />账号选项</h3>
           <div class="switch-row">
@@ -1010,7 +1010,7 @@ const gladosForm = reactive({
 });
 
 const dian115Form = reactive({
-  label: '', apiId: '', apiHash: '', checkinMode: 'lucky' as Dian115CheckinMode,
+  label: '', apiId: '', apiHash: '', phone: '', checkinMode: 'lucky' as Dian115CheckinMode,
   checkinEnabled: false, useProxy: false
 });
 const dian115Saving = ref(false);
@@ -1392,7 +1392,7 @@ function resetGladosForm(): void {
 }
 
 function resetDian115Form(): void {
-  Object.assign(dian115Form, { label: '', apiId: '', apiHash: '', checkinMode: 'lucky', checkinEnabled: false, useProxy: false });
+  Object.assign(dian115Form, { label: '', apiId: '', apiHash: '', phone: '', checkinMode: 'lucky', checkinEnabled: false, useProxy: false });
 }
 
 function openCreateModal(): void {
@@ -1636,6 +1636,7 @@ async function submitDian115Account(): Promise<void> {
       label: dian115Form.label.trim(),
       apiId: Number(dian115Form.apiId),
       apiHash: dian115Form.apiHash.trim() || undefined,
+      phone: dian115Form.phone.trim() || undefined,
       checkinMode: dian115Form.checkinMode,
       checkinEnabled: dian115Form.checkinEnabled,
       useProxy: dian115Form.useProxy
@@ -1644,7 +1645,11 @@ async function submitDian115Account(): Promise<void> {
       ? await api.updateDian115CheckinAccount(editingDian115Account.value.id, payload)
       : await api.createDian115CheckinAccount({ ...payload, apiHash: dian115Form.apiHash.trim() });
     editingDian115Account.value = saved;
-    dian115Form.apiHash = '';
+    if (!dian115Form.apiHash) {
+      const credential = await api.getDian115CheckinCredential(saved.id);
+      dian115Form.apiHash = credential.apiHash;
+    }
+    dian115Form.phone = saved.telegramPhone || '';
     dian115Form.checkinEnabled = saved.checkinEnabled;
     accountKindLocked.value = true;
     message.success(saved.telegramConnected ? '配置已保存' : '配置已保存，请连接 Telegram');
@@ -1663,6 +1668,7 @@ async function refreshDian115Connection(): Promise<void> {
     if (row) {
       editingDian115Account.value = row;
       dian115Form.checkinEnabled = row.checkinEnabled;
+      dian115Form.phone = row.telegramPhone || '';
     }
   }
 }
@@ -1731,11 +1737,19 @@ async function openEditDian115Modal(row: Dian115CheckinAccount): Promise<void> {
     label: row.label,
     apiId: row.apiId ? String(row.apiId) : '',
     apiHash: '',
+    phone: row.telegramPhone || '',
     checkinMode: row.checkinMode,
     checkinEnabled: row.checkinEnabled,
     useProxy: row.useProxy
   });
   accountModalVisible.value = true;
+  try {
+    const credential = await api.getDian115CheckinCredential(row.id);
+    dian115Form.apiHash = credential.apiHash;
+    dian115Form.phone = credential.phone || '';
+  } catch (error) {
+    handleApiError(error);
+  }
 }
 
 async function testDian115Row(row: Dian115CheckinAccount): Promise<void> {

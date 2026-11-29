@@ -87,7 +87,8 @@ async def main(data):
             return
         if action in ('login_code', 'login_password', 'status'):
             emit({'ok': True, 'step': 'connected', 'session': client.session.save(),
-                  'userId': str(me.id), 'username': me.username or me.first_name or str(me.id)})
+                  'userId': str(me.id), 'username': me.username or me.first_name or str(me.id),
+                  'phone': '+' + getattr(me, 'phone', '').lstrip('+') if getattr(me, 'phone', '') else data.get('phone', '')})
             return
         # Bot identity is fixed and resolved afresh; never send to an arbitrary recipient.
         bot = await client.get_entity(BOT)

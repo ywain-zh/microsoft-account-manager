@@ -35,6 +35,7 @@ export interface TelegramWorkerResult {
   phoneCodeHash?: string;
   userId?: string;
   username?: string;
+  phone?: string;
   messages?: Array<{ id: number; text: string }>;
 }
 export type TelegramWorker = (
@@ -112,7 +113,9 @@ function numeric(value: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 export function parseMadreelReply(text: string, kind: 'checkin' | 'profile'): MadreelReply {
-  const clean = text.replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '').replace(/−/g, '-');
+  const clean = text.replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '').replace(/−/g, '-')
+    .replace(/<\/?(?:b|strong|i|em|u|s|code|pre|span)\b[^>]*>/gi, '')
+    .replace(/&nbsp;|&#160;/gi, ' ');
   const currentPayout = clean.match(/(?:普通|运气|幸运)签到\s*[:：][^\r\n]*?([+-][\d,，]+)\s*积分\s*[（(]\s*当前\s*[:：]?\s*([+-]?[\d,，]+)\s*[,，)）]/);
   const points = numeric(
     clean.match(/(?:当前积分|积分余额|剩余积分|余额|积分)\s*[:：]\s*([+-]?[\d,，]+)/)?.[1] ??

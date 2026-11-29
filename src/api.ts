@@ -692,6 +692,7 @@ export const api = {
     label: string;
     apiId: number;
     apiHash: string;
+    phone?: string;
     checkinMode?: Dian115CheckinMode;
     checkinEnabled?: boolean;
     useProxy: boolean;
@@ -708,6 +709,7 @@ export const api = {
       label?: string;
       apiId?: number;
       apiHash?: string;
+      phone?: string;
       checkinMode?: Dian115CheckinMode;
       checkinEnabled?: boolean;
       useProxy?: boolean;
@@ -725,6 +727,9 @@ export const api = {
 
   getDian115TelegramStatus(id: number): Promise<Dian115TelegramStatus> {
     return request<Dian115TelegramStatus>(`/api/public-checkin/dian115/accounts/${id}/telegram/status`);
+  },
+  getDian115CheckinCredential(id: number): Promise<{ apiId: number | null; apiHash: string; phone: string | null }> {
+    return request(`/api/public-checkin/dian115/accounts/${id}/credential`);
   },
   loginDian115Telegram(id: number, step: 'start' | 'code' | 'password', payload: { phone?: string; code?: string; password?: string }): Promise<Dian115TelegramStatus> {
     return request<Dian115TelegramStatus>(`/api/public-checkin/dian115/accounts/${id}/telegram/${step}`, {
