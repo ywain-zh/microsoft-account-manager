@@ -14,6 +14,8 @@ import {
   type TelegramWorkerResult,
   type MadreelReply,
 } from './telegram-checkin.ts';
+import { executeDian115Wheel, importManualWheelHistory, wheelDay } from './dian115-wheel.ts';
+import type { MadreelWheelDay, MadreelWheelResult } from '../../shared/madreel-wheel.ts';
 
 export type Dian115CheckinMode = 'normal' | 'lucky';
 export type Dian115CredentialType = 'telegram';
@@ -34,6 +36,7 @@ export interface Dian115CheckinRunResult {
     balanceAfter?: number | null;
     retryable?: boolean;
     retryAt?: number | null;
+    wheel?: MadreelWheelResult;
   };
 }
 export interface Dian115TestResult {
@@ -78,6 +81,7 @@ interface AccountRow {
   telegram_username: string | null;
   telegram_phone: string | null;
   telegram_retry_at: number | null;
+  wheel_enabled: number;
 }
 export interface Dian115CheckinAccount {
   id: number;
@@ -104,6 +108,8 @@ export interface Dian115CheckinAccount {
   telegramUserId: string | null;
   telegramPhone: string | null;
   retryAt: number | null;
+  wheelEnabled: boolean;
+  wheelToday: MadreelWheelDay | null;
 }
 export interface Dian115CheckinLog {
   id: number;
@@ -229,7 +235,7 @@ function statusOf(row: AccountRow): Dian115TelegramStatus {
     retryAt: row.telegram_retry_at,
   };
 }
-function publicAccount(row: AccountRow): Dian115CheckinAccount {
+function publicAccount(row: AccountRow, wheelToday: MadreelWheelDay | null = null): Dian115CheckinAccount {
   return {
     id: row.id,
     label: row.label,
@@ -255,6 +261,8 @@ function publicAccount(row: AccountRow): Dian115CheckinAccount {
     telegramUserId: row.telegram_user_id,
     telegramPhone: row.telegram_phone || null,
     retryAt: row.telegram_retry_at,
+    wheelEnabled: row.wheel_enabled === 1,
+    wheelToday,
   };
 }
 async function listAccounts(db: D1Database) {
@@ -264,8 +272,9 @@ async function listAccounts(db: D1Database) {
     db,
     "SELECT account_id, reward, executed_at FROM dian115_checkin_logs WHERE status = 'success' AND reward IS NOT NULL ORDER BY executed_at DESC, id DESC",
   );
+  const wheels = await all<{ account_id: number; state: MadreelWheelDay['state']; source: MadreelWheelDay['source']; result_json: string | null }>(db, 'SELECT account_id,state,source,result_json FROM dian115_wheel_attempts WHERE local_date=?', [today]);
   return rows.map((row) => ({
-    ...publicAccount(row),
+    ...publicAccount(row, (() => { const w = wheels.find(x => x.account_id === row.id); return w ? { state: w.state, source: w.source, result: w.result_json ? JSON.parse(w.result_json) : null } : null; })()),
     todayRewardPoints:
       rewards.find((r) => r.account_id === row.id && formatZonedLocalDate(r.executed_at, TZ) === today)
         ?.reward ?? null,
@@ -302,6 +311,11 @@ async function saveAccount(db: D1Database, body: Record<string, unknown>, id?: n
       : body.checkinEnabled === true
         ? 1
         : 0;
+  const wheelEnabled = body.wheelEnabled === undefined ? current?.wheel_enabled || 0 : body.wheelEnabled === true ? 1 : 0;
+  if (wheelEnabled && !current?.telegram_session_data) throw new HTTPException(400, { message: '请先连接 Telegram，再开启签到后转盘' });
+  if (wheelEnabled && id && await first(db, "SELECT account_id FROM dian115_wheel_attempts WHERE account_id=? AND state IN ('preparing','sending','sent','unknown') LIMIT 1", [id])) {
+    throw new HTTPException(400, { message: '请先点击签到核对待确认转盘，再开启自动转盘' });
+  }
   if (enabled && !current?.telegram_session_data)
     throw new HTTPException(400, { message: '请先连接 Telegram，再开启自动签到' });
   if (
@@ -318,8 +332,8 @@ async function saveAccount(db: D1Database, body: Record<string, unknown>, id?: n
   if (id) {
     await run(
       db,
-      `UPDATE dian115_checkin_accounts SET label=?, telegram_api_id=?, telegram_api_hash_data=?, telegram_phone=?, checkin_mode=?, checkin_enabled=?, use_proxy=?, updated_at=? WHERE id=?`,
-      [label, apiId, hashData, phone, mode, enabled, proxy, clock(), id],
+      `UPDATE dian115_checkin_accounts SET label=?, telegram_api_id=?, telegram_api_hash_data=?, telegram_phone=?, checkin_mode=?, checkin_enabled=?, wheel_enabled=?, use_proxy=?, updated_at=? WHERE id=?`,
+      [label, apiId, hashData, phone, mode, enabled, wheelEnabled, proxy, clock(), id],
     );
     if (changed) await clearSession(db, id);
   } else {
@@ -330,13 +344,13 @@ async function saveAccount(db: D1Database, body: Record<string, unknown>, id?: n
     );
     id = Number(result.meta.last_row_id);
   }
-  return publicAccount(await account(db, id));
+  return publicAccount(await account(db, id), await wheelDay(db, id, formatZonedLocalDate(clock(), TZ)));
 }
 async function clearSession(db: D1Database, id: number) {
   logins.delete(id);
   await run(
     db,
-    `UPDATE dian115_checkin_accounts SET telegram_session_data=NULL, telegram_user_id=NULL, telegram_username=NULL, checkin_enabled=0, updated_at=? WHERE id=?`,
+    `UPDATE dian115_checkin_accounts SET telegram_session_data=NULL, telegram_user_id=NULL, telegram_username=NULL, checkin_enabled=0, wheel_enabled=0, updated_at=? WHERE id=?`,
     [clock(), id],
   );
 }
@@ -380,7 +394,7 @@ async function workerInput(
     apiHash: decryptPublicCheckinSecret(row.telegram_api_hash_data),
     session: row.telegram_session_data ? decryptPublicCheckinSecret(row.telegram_session_data) : '',
     expectedUserId:
-      action === 'command' || action === 'reconcile' ? row.telegram_user_id || undefined : undefined,
+      ['command', 'reconcile', 'wheel_history'].includes(action) ? row.telegram_user_id || undefined : undefined,
     proxyUrl,
   };
 }
@@ -755,7 +769,7 @@ export async function runDian115CheckinForAccount(
   triggeredBy: Dian115CheckinTriggeredBy,
 ) {
   const result = await withCheckinAccountLock('dian115', id, () =>
-    executeDian115Checkin(db, id, triggeredBy),
+    executeDian115DailyTasks(db, id, triggeredBy),
   );
   return result.busy
     ? {
@@ -765,6 +779,42 @@ export async function runDian115CheckinForAccount(
         result: { success: true, status: 'skipped' as const, errorMessage: '已有任务正在进行' },
       }
     : result.value;
+}
+
+export async function executeDian115DailyTasks(db: D1Database, id: number, triggeredBy: Dian115CheckinTriggeredBy, reconcileOnly = false): Promise<Dian115CheckinRunResult> {
+  const row = await account(db, id);
+  const today = formatZonedLocalDate(clock(), TZ);
+  const pendingWheel = await first<{ local_date: string }>(db, "SELECT local_date FROM dian115_wheel_attempts WHERE account_id=? AND state IN ('preparing','sending','sent','unknown') ORDER BY local_date LIMIT 1", [id]);
+  if (pendingWheel && row.wheel_enabled !== 1 && triggeredBy === 'scheduler' && !reconcileOnly) {
+    // A paused wheel must not prevent future daily sign-ins. Manual recovery still
+    // reconciles its original message; it never dispatches another wheel command.
+    return executeDian115Checkin(db, id, triggeredBy);
+  }
+  const wheelDeps = { worker, makeInput: (action: TelegramWorkerInput['action']) => workerInput(db, row, action), now: clock, onWorkerError: (r: TelegramWorkerResult) => handleWorkerError(db, row, r) };
+  const combine = async (sign: Dian115CheckinRunResult, wheel: MadreelWheelResult): Promise<Dian115CheckinRunResult> => {
+    const sameDay = wheel.localDate === today;
+    const success = wheel.success && sameDay;
+    const fresh = await account(db, id);
+    return { ...sign, result: { ...sign.result, wheel, success, status: success ? 'success' : 'failed',
+      balanceAfter: sameDay ? fresh.points ?? sign.result.balanceAfter : sign.result.balanceAfter,
+      rewardNote: `${sign.result.rewardNote || '签到已确认'}；转盘：${wheel.note}`,
+      errorMessage: success ? undefined : `签到已确认；${sameDay ? wheel.note : '旧转盘已核对，等待今日任务继续'}`,
+      retryable: success ? false : sameDay ? wheel.retryable : true, retryAt: wheel.retryAt } };
+  };
+  if (pendingWheel) {
+    const wheel = await executeDian115Wheel(db, { id, enabled: row.wheel_enabled === 1, userId: row.telegram_user_id }, wheelDeps, true);
+    const recorded = await first<Attempt>(db, "SELECT * FROM dian115_telegram_attempts WHERE account_id=? AND local_date=? AND state='confirmed' AND telegram_user_id=?", [id, today, row.telegram_user_id]);
+    const sign: Dian115CheckinRunResult = { accountId: id, label: row.label, siteName: 'dian115', result: recorded?.result_json ? JSON.parse(recorded.result_json) : { success: false, status: 'failed', errorMessage: '旧转盘正在核对，今日签到尚未执行', retryable: true } };
+    if (!recorded) return { ...sign, result: { ...sign.result, wheel: wheel || undefined, retryable: Boolean(wheel?.success), errorMessage: wheel?.success ? '旧转盘已核对，等待正常调度继续今日签到' : wheel?.note } };
+    return wheel ? combine(sign, wheel) : sign;
+  }
+  const sign = await executeDian115Checkin(db, id, triggeredBy, reconcileOnly);
+  if (!sign.result.success || sign.result.status !== 'success') return sign;
+  if (row.wheel_enabled !== 1) return sign;
+  const confirmedToday = await first<Attempt>(db, "SELECT * FROM dian115_telegram_attempts WHERE account_id=? AND local_date=? AND state='confirmed' AND telegram_user_id=?", [id, today, row.telegram_user_id]);
+  if (!confirmedToday) return triggeredBy === 'scheduler' ? { ...sign, result: { success: false, status: 'failed', errorMessage: '旧签到已核对，等待执行今日签到', retryable: true } } : sign;
+  const wheel = await executeDian115Wheel(db, { id, enabled: true, userId: row.telegram_user_id }, wheelDeps, reconcileOnly);
+  return wheel ? combine(sign, wheel) : sign;
 }
 export async function runDian115CheckinAll(db: D1Database, triggeredBy: Dian115CheckinTriggeredBy) {
   const accounts = await all<{ id: number }>(
@@ -790,6 +840,8 @@ export async function testDian115Connection(
     [id],
   );
   if (uncertain) return { success: false, message: '有签到结果待确认，请先点击签到核对回复，再查询资料' };
+  const uncertainWheel = await first(db, "SELECT account_id FROM dian115_wheel_attempts WHERE account_id=? AND state IN ('preparing','sending','sent','unknown') LIMIT 1", [id]);
+  if (uncertainWheel) return { success: false, message: '有转盘结果待确认，请先点击签到核对原消息，再查询资料' };
   try {
     const input = await workerInput(db, row, 'command');
     input.command = command;
@@ -886,6 +938,24 @@ export function registerDian115CheckinRoutes(app: Hono<any>): void {
   app.post(`${PREFIX}/accounts/:id/checkin`, async (c) =>
     c.json(await runDian115CheckinForAccount(c.env.DB, idOf(c.req.param('id')), 'manual')),
   );
+  app.post(`${PREFIX}/accounts/:id/wheel/sync`, async c => {
+    const id = idOf(c.req.param('id'));
+    return c.json(await exclusive(id, async () => {
+      const row = await account(c.env.DB, id);
+      const pending = await first(c.env.DB, "SELECT account_id FROM dian115_wheel_attempts WHERE account_id=? AND state IN ('preparing','sending','sent','unknown') LIMIT 1", [id]);
+      if (pending) throw new HTTPException(409, { message: '已有转盘结果待确认，请通过签到按钮核对原消息' });
+      const today = formatZonedLocalDate(clock(), TZ);
+      const existing = await wheelDay(c.env.DB, id, today);
+      if (existing?.state === 'confirmed') return { success: true, imported: true, wheel: existing };
+      const input = await workerInput(c.env.DB, row, 'wheel_history');
+      input.startedAt = Date.parse(today + 'T00:00:00+08:00') / 1000;
+      input.endedAt = input.startedAt + 86400;
+      const history = await worker(input);
+      if (!history.ok) return { success: false, imported: false, message: history.message || '无法读取转盘历史' };
+      const result = await importManualWheelHistory(c.env.DB, { id, enabled: false, userId: row.telegram_user_id }, history, clock());
+      return { success: result?.success ?? true, imported: Boolean(result), wheel: await wheelDay(c.env.DB, id, today) };
+    }));
+  });
   for (const [path, action] of [
     ['start', 'login_start'],
     ['code', 'login_code'],

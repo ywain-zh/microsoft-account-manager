@@ -1,5 +1,6 @@
 """Exercise the real Python bridge with a fake Telegram transport; no account/network."""
 import asyncio
+import datetime
 import importlib.util
 import io
 from pathlib import Path
@@ -13,8 +14,9 @@ bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 
 
-def msg(id, text, out=False, sender_id=999, reply=None):
-    return types.SimpleNamespace(id=id, raw_text=text, out=out, sender_id=sender_id, reply_to_msg_id=reply)
+def msg(id, text, out=False, sender_id=999, reply=None, timestamp=1795917600):
+    return types.SimpleNamespace(id=id, raw_text=text, out=out, sender_id=sender_id, reply_to_msg_id=reply,
+                                 date=datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc))
 
 
 class BridgeTests(unittest.TestCase):
@@ -107,6 +109,25 @@ class BridgeTests(unittest.TestCase):
         self.call('reconcile', baselineId=6)
         self.assertEqual(self.sent, [])
         self.assertEqual(self.output[-1]['messages'][0]['id'], 8)
+
+    def test_explicit_late_reply_is_kept_after_the_next_outgoing_command(self):
+        self.rows = [msg(7, '/zp 20', True), msg(9, '/me', True), msg(10, '转盘结果', reply=7), msg(11, '资料', reply=9)]
+        self.call('reconcile', command='/zp 20', baselineId=6, messageId=7)
+        self.assertEqual(self.sent, [])
+        self.assertEqual([m['id'] for m in self.output[-1]['messages']], [10])
+
+    def test_wheel_history_reads_manual_requests_without_dispatch(self):
+        self.rows = [msg(7, '/zp 20', True), msg(8, '转盘 20连抽完成', reply=7)]
+        self.call('wheel_history', startedAt=1795917600-100, endedAt=1795917600+100)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.output[-1]['wheelHistory'][0]['messageId'], 7)
+        self.assertEqual(self.output[-1]['wheelHistory'][0]['messages'][0]['id'], 8)
+
+    def test_wheel_command_waits_for_the_complete_summary(self):
+        self.rows = [msg(7, '/zp 20', True), msg(8, '🎡 转盘 20连抽完成（实际 20 次）\n本次消耗：100 积分\n积分奖励：+92\n当前余额：<b>2913</b>\n今日已用：20/20', reply=7)]
+        self.call(command='/zp 20')
+        self.assertEqual(self.sent, ['/zp 20'])
+        self.assertEqual(self.queries, 1)
 
     def test_processing_message_edit_is_observed(self):
         self.edited = True

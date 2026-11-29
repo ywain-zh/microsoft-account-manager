@@ -454,6 +454,8 @@ export interface Dian115CheckinAccount {
   telegramUsername: string | null;
   telegramUserId: string | null;
   telegramPhone: string | null;
+  wheelEnabled: boolean;
+  wheelToday: import('../shared/madreel-wheel').MadreelWheelDay | null;
   retryAt: number | null;
 }
 

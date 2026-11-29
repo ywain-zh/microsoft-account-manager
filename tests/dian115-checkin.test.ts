@@ -11,6 +11,7 @@ import {
   dian115CheckinTestHooks,
 } from '../server/runtime/dian115-checkin.ts';
 import { parseMadreelReply } from '../server/runtime/telegram-checkin.ts';
+import { schedulerAccountDependencies } from '../server/runtime/checkin-scheduler-accounts.ts';
 
 process.env.PUBLIC_CHECKIN_ENCRYPTION_KEY =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -24,6 +25,7 @@ function fixture(t: test.TestContext) {
     '0027_dian115_password_auth.sql',
     '0029_dian115_telegram.sql',
     '0030_dian115_telegram_phone.sql',
+    '0031_dian115_wheel.sql',
   ])
     db.raw.exec(readFileSync(join(process.cwd(), 'migrations', name), 'utf8'));
   const app = new Hono<any>();
@@ -31,12 +33,19 @@ function fixture(t: test.TestContext) {
   const calls: string[] = [];
   let reply = '运气签到成功！获得 -3 积分，当前积分：97';
   let profileReply = '当前积分：97';
+  let wheelReply = '转盘 20连抽完成（实际 20 次）\n本次消耗：100 积分\n积分奖励：+92\n当前余额：2913\n今日已用：20/20';
+  const commands: string[] = [];
   let now = 1795917600;
   let codeError = false;
   let twoFactor = false;
   dian115CheckinTestHooks.setNow(() => now);
   dian115CheckinTestHooks.setWorker(async (input, event) => {
     calls.push(input.action);
+    if(input.action==='wheel_history')return {ok:true,wheelHistory:[]};
+    if(input.command==='/zp 20'){
+      if(input.action==='command'){commands.push(input.command);await event?.({event:'ready',baselineId:8});await event?.({event:'sent',messageId:9});}
+      return {ok:true,messages:wheelReply?[{id:10,text:wheelReply}]:[]};
+    }
     if (input.action === 'login_start')
       return { ok: true, step: 'code', session: 'partial-session', phoneCodeHash: 'ephemeral-code-hash' };
     if (input.action === 'login_code') {
@@ -53,6 +62,7 @@ function fixture(t: test.TestContext) {
       };
     if (input.action === 'reconcile') return { ok: true, messages: reply ? [{ id: 8, text: reply }] : [] };
     if (input.action === 'command') {
+      commands.push(input.command || '');
       await event?.({ event: 'ready', baselineId: 6 });
       await event?.({ event: 'sent', messageId: 7 });
       return {
@@ -116,8 +126,10 @@ function fixture(t: test.TestContext) {
     create,
     connect,
     calls,
+    commands,
     setReply: (v: string) => (reply = v),
     setProfileReply: (v: string) => (profileReply = v),
+    setWheelReply:(v:string)=>wheelReply=v,
     advance: (v: number) => (now += v),
     invalidCode: () => (codeError = true),
     requirePassword: () => (twoFactor = true),
@@ -138,6 +150,49 @@ test('configuration saves without login or secret disclosure', async (t) => {
   assert.equal(raw.cookie_data, '');
   assert.equal((await f.req(`/accounts/${id}/credential`, undefined, 'GET')).data.apiHashConfigured, true);
   assert.equal('session' in account, false);
+});
+
+test('daily workflow signs first then runs wheel without mixing rewards',async t=>{
+  const f=fixture(t);const id=await f.create();await f.connect(id);await f.req(`/accounts/${id}`,{wheelEnabled:true},'PUT');
+  const result=await runDian115CheckinForAccount(f.db,id,'manual');
+  assert.equal(result.result.success,true);assert.equal(result.result.reward,-3);assert.equal(result.result.wheel?.reward,92);assert.equal(result.result.wheel?.cost,100);assert.equal(result.result.balanceAfter,2913);
+  assert.deepEqual(f.commands,['/lqd','/zp 20']);
+  await runDian115CheckinForAccount(f.db,id,'manual');assert.deepEqual(f.commands,['/lqd','/zp 20']);
+});
+
+test('scheduler does not skip pending wheel when sign is already confirmed',async t=>{
+  const f=fixture(t);const id=await f.create();await f.connect(id);await runDian115CheckinForAccount(f.db,id,'manual');
+  await f.req(`/accounts/${id}`,{wheelEnabled:true},'PUT');
+  const deps=schedulerAccountDependencies(f.db);const a={provider:'dian115' as const,accountId:id,label:'test',siteName:'dian115'};
+  assert.equal((await deps.inspect(a,'2026-11-29','Asia/Shanghai')).success,undefined);
+  await deps.execute(a);
+  assert.ok((await deps.inspect(a,'2026-11-29','Asia/Shanghai')).success);
+  assert.deepEqual(f.commands,['/lqd','/zp 20']);
+});
+
+test('wheel failure preserves successful sign and does not replay either command',async t=>{
+  const f=fixture(t);const id=await f.create();await f.connect(id);await f.req(`/accounts/${id}`,{wheelEnabled:true},'PUT');f.setWheelReply('处理中');
+  const result=await runDian115CheckinForAccount(f.db,id,'manual');assert.equal(result.result.success,false);assert.equal(result.result.retryable,false);
+  assert.equal((await f.req('/accounts',undefined,'GET')).data[0].lastStatus,'success');
+  assert.equal((await f.req(`/accounts/${id}/test`)).data.success,false);
+  f.setWheelReply('转盘 20连抽完成（实际 20 次）\n本次消耗：100 积分\n积分奖励：+92\n当前余额：2913\n今日已用：20/20');
+  assert.equal((await runDian115CheckinForAccount(f.db,id,'manual')).result.success,true);
+  assert.deepEqual(f.commands,['/lqd','/zp 20']);
+});
+
+test('a paused uncertain wheel does not block next-day scheduled sign-in',async t=>{
+  const f=fixture(t);const id=await f.create();await f.connect(id);await f.req(`/accounts/${id}`,{wheelEnabled:true},'PUT');f.setWheelReply('处理中');
+  await runDian115CheckinForAccount(f.db,id,'manual');
+  f.advance(86400);
+  const next=await runDian115CheckinForAccount(f.db,id,'scheduler');
+  assert.equal(next.result.success,true);
+  assert.deepEqual(f.commands,['/lqd','/zp 20','/lqd']);
+});
+
+test('wheel is never dispatched when the sign-in failed',async t=>{
+  const f=fixture(t);const id=await f.create();await f.connect(id);await f.req(`/accounts/${id}`,{wheelEnabled:true},'PUT');f.setReply('请先绑定门户账号');
+  const result=await runDian115CheckinForAccount(f.db,id,'manual');
+  assert.equal(result.result.success,false);assert.deepEqual(f.commands,['/lqd']);
 });
 
 test('changing the proxy preserves the authorized session and auto checkin', async (t) => {

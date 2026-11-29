@@ -7,7 +7,7 @@ import time
 from urllib.parse import urlparse, unquote
 
 BOT = 'madowchat_bot'
-COMMANDS = {'/qd', '/lqd', '/me', '/balance'}
+COMMANDS = {'/qd', '/lqd', '/me', '/balance', '/zp 20'}
 
 
 def emit(value):
@@ -95,6 +95,23 @@ async def main(data):
         if not bot.bot or (bot.username or '').lower() != BOT:
             emit({'ok': False, 'code': 'bot_invalid', 'message': '官方机器人身份无法确认', 'sent': False})
             return
+        if action == 'wheel_history':
+            rows = sorted(await client.get_messages(bot, limit=100), key=lambda m: m.id)
+            start = int(data['startedAt'])
+            end_time = int(data['endedAt'])
+            history = []
+            for target in rows:
+                if not target.out or not re.fullmatch(r'/zp(?:\s+(?:5|10|20))?', (target.raw_text or '').strip()):
+                    continue
+                next_out = next((m.id for m in rows if m.out and m.id > target.id), float('inf'))
+                replies = [m for m in rows if not m.out and m.sender_id == bot.id and m.id > target.id
+                           and (m.reply_to_msg_id == target.id or (not m.reply_to_msg_id and m.id < next_out))]
+                if not (start <= int(target.date.timestamp()) < end_time or any(start <= int(m.date.timestamp()) < end_time for m in replies)):
+                    continue
+                history.append({'command': target.raw_text.strip(), 'messageId': target.id, 'baselineId': target.id - 1,
+                                'startedAt': int(target.date.timestamp()), 'messages': [{'id': m.id, 'text': m.raw_text or '', 'createdAt': int(m.date.timestamp())} for m in replies]})
+            emit({'ok': True, 'wheelHistory': history})
+            return
         baseline = data.get('baselineId')
         message_id = data.get('messageId')
         if action == 'command':
@@ -123,16 +140,20 @@ async def main(data):
             if target is None:
                 return []
             end = next((m.id for m in rows if m.out and m.id > target), float('inf'))
-            return [{'id': m.id, 'text': m.raw_text or ''} for m in rows
-                    if not m.out and m.sender_id == bot.id and target < m.id < end
-                    and (not m.reply_to_msg_id or m.reply_to_msg_id == target)]
+            return [{'id': m.id, 'text': m.raw_text or '', 'createdAt': int(m.date.timestamp())} for m in rows
+                    if not m.out and m.sender_id == bot.id and target < m.id
+                    and (m.reply_to_msg_id == target or (not m.reply_to_msg_id and m.id < end))]
         deadline = time.monotonic() + (60 if action == 'command' else 0)
         rows = []
         while True:
             rows = await collect()
             # Continue polling processing replies so later edits/final messages are included.
-            final = any(re.search(r'(?:普通|运气|幸运)签到\s*[:：][^\r\n]*?[+-][\d,，]+\s*积分\s*[（(]\s*当前', m['text'])
-                        or any(word in m['text'] for word in ('签到成功', '签到完成', '已签到', '已签过', '已经签到', '空签', '倒霉签', '未绑定', '先绑定', '验证码', '失败', '余额', '积分：', '积分:')) for m in rows)
+            if data.get('command') == '/zp 20':
+                final = any((re.search(r'转盘\s*\d+\s*连抽完成', m['text']) and all(word in m['text'] for word in ('本次消耗', '积分奖励', '当前余额', '今日已用')))
+                            or re.search(r'转盘.*(?:已用完|额度耗尽|次数用尽|次数上限)|积分不足|余额不足|未绑定|验证码|禁止转盘|权限不足', m['text']) for m in rows)
+            else:
+                final = any(re.search(r'(?:普通|运气|幸运)签到\s*[:：][^\r\n]*?[+-][\d,，]+\s*积分\s*[（(]\s*当前', m['text'])
+                            or any(word in m['text'] for word in ('签到成功', '签到完成', '已签到', '已签过', '已经签到', '空签', '倒霉签', '未绑定', '先绑定', '验证码', '失败', '余额', '积分：', '积分:')) for m in rows)
             if final or time.monotonic() >= deadline:
                 break
             await asyncio.sleep(2)

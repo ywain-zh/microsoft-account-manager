@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { MadreelWheelResult } from '../../shared/madreel-wheel.ts';
 import path from 'node:path';
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -42,6 +43,7 @@ export interface PublicCheckinNotificationItem {
     retryable?: boolean;
     /** Unix seconds; honor Telegram/provider cooldowns across scheduled attempts. */
     retryAt?: number | null;
+    wheel?: MadreelWheelResult;
   };
 }
 
@@ -522,7 +524,9 @@ function inferPublicCheckinNotificationIncrement(item: PublicCheckinNotification
 function formatPublicCheckinSuccessDetailLine(item: PublicCheckinNotificationItem, index: number): string {
   const total = formatOptionalAmount(item.result?.balanceAfter);
   const increment = formatOptionalAmount(inferPublicCheckinNotificationIncrement(item), { signed: true });
-  return `${index + 1}. ${escapedNotificationLabel(item)}：总额度 ${total}，今日新增 ${increment}`;
+  const wheel = item.result?.wheel;
+  const extra = wheel ? `；转盘消耗 ${formatOptionalAmount(wheel.cost)}，奖励 ${formatOptionalAmount(wheel.reward)}，净变化 ${formatOptionalAmount(wheel.net, { signed: true })}` : '';
+  return `${index + 1}. ${escapedNotificationLabel(item)}：总额度 ${total}，${wheel ? '签到新增' : '今日新增'} ${increment}${extra}`;
 }
 
 function appendExpandableSuccessDetails(lines: string[], successItems: PublicCheckinNotificationItem[]): void {
@@ -562,7 +566,7 @@ export function buildPublicCheckinSummaryMessage(
   const successItems = items.filter((item) => item.result?.status === 'success' && item.result.success !== false);
   const failedItems = items.filter((item) => item.result?.status === 'failed' || item.result?.success === false);
   const skippedItems = items.filter((item) => item.result?.status === 'skipped');
-  const rewardTotal = successItems.reduce((sum, item) => {
+  const rewardTotal = items.filter(item => successItems.includes(item) || Boolean(item.result?.wheel)).reduce((sum, item) => {
     const reward = item.result?.reward;
     return typeof reward === 'number' && Number.isFinite(reward) ? sum + reward : sum;
   }, 0);

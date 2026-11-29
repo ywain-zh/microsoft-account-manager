@@ -693,6 +693,7 @@ export const api = {
     apiId: number;
     apiHash: string;
     phone?: string;
+    wheelEnabled?: boolean;
     checkinMode?: Dian115CheckinMode;
     checkinEnabled?: boolean;
     useProxy: boolean;
@@ -710,6 +711,7 @@ export const api = {
       apiId?: number;
       apiHash?: string;
       phone?: string;
+      wheelEnabled?: boolean;
       checkinMode?: Dian115CheckinMode;
       checkinEnabled?: boolean;
       useProxy?: boolean;

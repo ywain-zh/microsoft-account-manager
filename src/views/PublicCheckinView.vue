@@ -204,6 +204,9 @@
                       title="今日签到获得"
                     >{{ row.account.todayRewardPoints > 0 ? '+' : '' }}{{ row.account.todayRewardPoints }}</span>
                   </span>
+                  <span v-if="row.account.wheelToday" class="asset-sub" :title="row.account.wheelToday.result?.note">
+                    转盘 {{ row.account.wheelToday.result?.net != null ? (row.account.wheelToday.result.net > 0 ? '+' : '') + row.account.wheelToday.result.net : row.account.wheelToday.state === 'confirmed' ? (row.account.wheelToday.result?.success ? '已完成' : '失败') : '待确认' }}
+                  </span>
                 </div>
               </td>
               <td>
@@ -530,9 +533,10 @@
           <h3 class="form-section-title"><GearGlyph />账号选项</h3>
           <div class="switch-row">
             <n-checkbox v-model:checked="dian115Form.checkinEnabled" :disabled="!editingDian115Account?.telegramConnected">启用自动签到</n-checkbox>
+            <n-checkbox v-model:checked="dian115Form.wheelEnabled" :disabled="!editingDian115Account?.telegramConnected">签到后转盘 20</n-checkbox>
             <n-checkbox v-model:checked="dian115Form.useProxy">使用系统代理</n-checkbox>
           </div>
-          <p class="form-help">授权后先检测门户绑定，再开启自动签到。结果未确认时暂停自动重发。</p>
+          <p class="form-help">签到确认后每天最多执行一次 /zp 20。会扣除转盘积分；已手动完成则跳过，结果未确认时不自动重发。</p>
         </section>
       </n-form>
 
@@ -1011,7 +1015,7 @@ const gladosForm = reactive({
 
 const dian115Form = reactive({
   label: '', apiId: '', apiHash: '', phone: '', checkinMode: 'lucky' as Dian115CheckinMode,
-  checkinEnabled: false, useProxy: false
+  checkinEnabled: false, wheelEnabled: false, useProxy: false
 });
 const dian115Saving = ref(false);
 
@@ -1392,7 +1396,7 @@ function resetGladosForm(): void {
 }
 
 function resetDian115Form(): void {
-  Object.assign(dian115Form, { label: '', apiId: '', apiHash: '', phone: '', checkinMode: 'lucky', checkinEnabled: false, useProxy: false });
+  Object.assign(dian115Form, { label: '', apiId: '', apiHash: '', phone: '', checkinMode: 'lucky', checkinEnabled: false, wheelEnabled: false, useProxy: false });
 }
 
 function openCreateModal(): void {
@@ -1637,6 +1641,7 @@ async function submitDian115Account(): Promise<void> {
       apiId: Number(dian115Form.apiId),
       apiHash: dian115Form.apiHash.trim() || undefined,
       phone: dian115Form.phone.trim() || undefined,
+      wheelEnabled: dian115Form.wheelEnabled,
       checkinMode: dian115Form.checkinMode,
       checkinEnabled: dian115Form.checkinEnabled,
       useProxy: dian115Form.useProxy
@@ -1651,6 +1656,7 @@ async function submitDian115Account(): Promise<void> {
     }
     dian115Form.phone = saved.telegramPhone || '';
     dian115Form.checkinEnabled = saved.checkinEnabled;
+    dian115Form.wheelEnabled = saved.wheelEnabled;
     accountKindLocked.value = true;
     message.success(saved.telegramConnected ? '配置已保存' : '配置已保存，请连接 Telegram');
     await reloadDian115Accounts();
@@ -1669,6 +1675,7 @@ async function refreshDian115Connection(): Promise<void> {
       editingDian115Account.value = row;
       dian115Form.checkinEnabled = row.checkinEnabled;
       dian115Form.phone = row.telegramPhone || '';
+      dian115Form.wheelEnabled = row.wheelEnabled;
     }
   }
 }
@@ -1738,6 +1745,7 @@ async function openEditDian115Modal(row: Dian115CheckinAccount): Promise<void> {
     apiId: row.apiId ? String(row.apiId) : '',
     apiHash: '',
     phone: row.telegramPhone || '',
+    wheelEnabled: row.wheelEnabled,
     checkinMode: row.checkinMode,
     checkinEnabled: row.checkinEnabled,
     useProxy: row.useProxy

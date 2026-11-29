@@ -2,9 +2,10 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import type { MadreelWheelResult } from '../../shared/madreel-wheel.ts';
 
 export interface TelegramWorkerInput {
-  action: 'login_start' | 'login_code' | 'login_password' | 'status' | 'command' | 'reconcile';
+  action: 'login_start' | 'login_code' | 'login_password' | 'status' | 'command' | 'reconcile' | 'wheel_history';
   apiId: number;
   apiHash: string;
   session?: string;
@@ -14,10 +15,11 @@ export interface TelegramWorkerInput {
   code?: string;
   password?: string;
   phoneCodeHash?: string;
-  command?: '/qd' | '/lqd' | '/me' | '/balance';
+  command?: '/qd' | '/lqd' | '/me' | '/balance' | '/zp 20';
   baselineId?: number;
   messageId?: number;
   startedAt?: number;
+  endedAt?: number;
 }
 export interface TelegramWorkerEvent {
   event: 'ready' | 'sent';
@@ -36,7 +38,8 @@ export interface TelegramWorkerResult {
   userId?: string;
   username?: string;
   phone?: string;
-  messages?: Array<{ id: number; text: string }>;
+  messages?: Array<{ id: number; text: string; createdAt?: number }>;
+  wheelHistory?: Array<{ command: string; messageId: number; baselineId: number; startedAt: number; messages: Array<{ id: number; text: string; createdAt?: number }> }>;
 }
 export type TelegramWorker = (
   input: TelegramWorkerInput,
@@ -112,10 +115,13 @@ function numeric(value: string | undefined): number | null {
   const n = Number(value.replace(/[,，\s]/g, ''));
   return Number.isFinite(n) ? n : null;
 }
-export function parseMadreelReply(text: string, kind: 'checkin' | 'profile'): MadreelReply {
-  const clean = text.replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '').replace(/−/g, '-')
+function cleanMadreelText(text: string): string {
+  return text.replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '').replace(/−/g, '-')
     .replace(/<\/?(?:b|strong|i|em|u|s|code|pre|span)\b[^>]*>/gi, '')
     .replace(/&nbsp;|&#160;/gi, ' ');
+}
+export function parseMadreelReply(text: string, kind: 'checkin' | 'profile'): MadreelReply {
+  const clean = cleanMadreelText(text);
   const currentPayout = clean.match(/(?:普通|运气|幸运)签到\s*[:：][^\r\n]*?([+-][\d,，]+)\s*积分\s*[（(]\s*当前\s*[:：]?\s*([+-]?[\d,，]+)\s*[,，)）]/);
   const points = numeric(
     clean.match(/(?:当前积分|积分余额|剩余积分|余额|积分)\s*[:：]\s*([+-]?[\d,，]+)/)?.[1] ??
@@ -142,4 +148,33 @@ export function parseMadreelReply(text: string, kind: 'checkin' | 'profile'): Ma
     }
   } else if (points !== null) outcome = 'profile';
   return { outcome, reward, points, message: clean.slice(0, 1500) };
+}
+
+export function parseMadreelWheelReply(text: string, localDate: string, expectedDraws?: number): MadreelWheelResult {
+  const clean = cleanMadreelText(text);
+  const number = (value: string | undefined) => {
+    const n = numeric(value);
+    return n !== null && Number.isSafeInteger(n) ? n : null;
+  };
+  const header = clean.match(/转盘\s*(\d+)\s*连抽完成\s*[（(]实际\s*(\d+)\s*次[）)]/);
+  const cost = number(clean.match(/本次消耗\s*[:：]\s*([\d,，]+)\s*积分/)?.[1]);
+  const reward = number(clean.match(/积分奖励\s*[:：]\s*([+\-]?[\d,，]+)/)?.[1]);
+  const points = number(clean.match(/(?:当前余额|当前积分)\s*[:：]\s*([+\-]?[\d,，]+)/)?.[1]);
+  const quota = clean.match(/今日已用\s*[:：]\s*(\d+)\s*\/\s*(\d+)/);
+  const used = number(quota?.[1]);
+  const limit = number(quota?.[2]);
+  const draws = number(header?.[2]);
+  const requested = number(header?.[1]);
+  const base = { localDate, cost, reward, net: null, points, draws, used, limit, note: clean.slice(0, 3000), retryable: false };
+  if (/(?:未绑定|先绑定|未授权|未登录|重新登录|验证码|人机验证|权限不足|封禁|禁止转盘)/.test(clean)) {
+    return { ...base, success: false, status: 'failed' };
+  }
+  if (header && requested !== null && requested > 0 && requested <= 20 && (expectedDraws === undefined || requested === expectedDraws) && draws !== null && draws >= 0 && draws <= requested && cost !== null && cost >= 0 && reward !== null && reward >= 0 && points !== null && used !== null && limit !== null && used >= draws && used <= limit) {
+    return { ...base, success: true, status: 'success', net: reward - cost };
+  }
+  if (/转盘|抽奖/.test(clean) && (/(?:次数|额度).*(?:已用完|用尽|耗尽|上限)/.test(clean) || (used !== null && limit !== null && limit > 0 && used >= limit))) {
+    return { ...base, success: true, status: 'skipped', note: '今日转盘额度已用完' };
+  }
+  if (/(?:积分不足|余额不足)/.test(clean)) return { ...base, success: false, status: 'failed' };
+  return { ...base, success: false, status: 'unknown', note: '转盘结果未确认，请核对原消息，不要重复发送' };
 }
