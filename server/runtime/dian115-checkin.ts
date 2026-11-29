@@ -340,7 +340,11 @@ async function clearSession(db: D1Database, id: number) {
     [clock(), id],
   );
 }
-async function pause(db: D1Database, id: number, message: string) {
+async function pause(db: D1Database, id: number, message: string, recordCheckinFailure = true) {
+  if (!recordCheckinFailure) {
+    await run(db, 'UPDATE dian115_checkin_accounts SET checkin_enabled=0, status=\'error\', last_error=?, updated_at=? WHERE id=?', [message, clock(), id]);
+    return;
+  }
   await run(
     db,
     "UPDATE dian115_checkin_accounts SET checkin_enabled=0, status='error', last_status='failed', last_message=?, last_run_at=?, last_error=?, updated_at=? WHERE id=?",
@@ -796,7 +800,7 @@ export async function testDian115Connection(
     }
     const reply = parseResult(result, 'profile');
     if (reply.outcome !== 'profile') {
-      await pause(db, id, reply.message);
+      await pause(db, id, reply.message, false);
       return { success: false, message: reply.message };
     }
     await run(
@@ -804,6 +808,17 @@ export async function testDian115Connection(
       "UPDATE dian115_checkin_accounts SET points=?, balance_updated_at=?, status='active', last_error=NULL, updated_at=? WHERE id=?",
       [reply.points, clock(), clock(), id],
     );
+    if (row.last_status === 'failed') {
+      const confirmed = await first<Attempt>(db,
+        "SELECT * FROM dian115_telegram_attempts WHERE account_id=? AND local_date=? AND state='confirmed' AND telegram_user_id=?",
+        [id, formatZonedLocalDate(clock(), TZ), row.telegram_user_id]);
+      let daily: Record<string, unknown> = {};
+      try { daily = record(JSON.parse(confirmed?.result_json || '{}')); } catch { /* Invalid historical metadata must not fail a fresh profile query. */ }
+      if (confirmed && daily.success === true) {
+        await run(db, "UPDATE dian115_checkin_accounts SET last_status='success',last_message=?,last_run_at=?,updated_at=? WHERE id=?",
+          [text(daily.rewardNote) || '今日签到已确认', confirmed.started_at, clock(), id]);
+      }
+    }
     return {
       success: true,
       message: '连接正常',

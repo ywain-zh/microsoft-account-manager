@@ -30,6 +30,7 @@ function fixture(t: test.TestContext) {
   registerDian115CheckinRoutes(app);
   const calls: string[] = [];
   let reply = '运气签到成功！获得 -3 积分，当前积分：97';
+  let profileReply = '当前积分：97';
   let now = 1795917600;
   let codeError = false;
   let twoFactor = false;
@@ -60,7 +61,7 @@ function fixture(t: test.TestContext) {
           ? [
               {
                 id: 8,
-                text: input.command === '/me' || input.command === '/balance' ? '当前积分：97' : reply,
+                text: input.command === '/me' || input.command === '/balance' ? profileReply : reply,
               },
             ]
           : [],
@@ -116,6 +117,7 @@ function fixture(t: test.TestContext) {
     connect,
     calls,
     setReply: (v: string) => (reply = v),
+    setProfileReply: (v: string) => (profileReply = v),
     advance: (v: number) => (now += v),
     invalidCode: () => (codeError = true),
     requirePassword: () => (twoFactor = true),
@@ -255,6 +257,37 @@ test('profile uses harmless command; unbound reply pauses', async (t) => {
   f.setReply('请先绑定门户账号');
   assert.equal((await runDian115CheckinForAccount(f.db, id, 'manual')).result.retryable, false);
   assert.equal((await f.req('/accounts', undefined, 'GET')).data[0].checkinEnabled, false);
+});
+
+test('a profile failure does not overwrite a confirmed checkin result', async (t) => {
+  const f = fixture(t);
+  const id = await f.create();
+  await f.connect(id);
+  await runDian115CheckinForAccount(f.db, id, 'manual');
+  f.setProfileReply('未知资料回复');
+  assert.equal((await f.req(`/accounts/${id}/test`)).data.success, false);
+  const failed = (await f.req('/accounts', undefined, 'GET')).data[0];
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.lastStatus, 'success');
+  f.setProfileReply('积分：97');
+  assert.equal((await f.req(`/accounts/${id}/test`)).data.success, true);
+  const restored = (await f.req('/accounts', undefined, 'GET')).data[0];
+  assert.equal(restored.status, 'active');
+  assert.equal(restored.lastStatus, 'success');
+  assert.equal(restored.lastError, null);
+});
+
+test('successful profile refresh repairs stale failure metadata from old versions', async (t) => {
+  const f = fixture(t);
+  const id = await f.create();
+  await f.connect(id);
+  await runDian115CheckinForAccount(f.db, id, 'manual');
+  f.db.raw.prepare("UPDATE dian115_checkin_accounts SET last_status='failed',last_message='旧资料错误' WHERE id=?").run(id);
+  await f.req(`/accounts/${id}/test`);
+  const account = (await f.req('/accounts', undefined, 'GET')).data[0];
+  assert.equal(account.lastStatus, 'success');
+  assert.match(account.lastMessage, /签到成功/);
+  assert.equal(f.calls.filter(x => x === 'command').length, 2);
 });
 test('parser requires explicit success and preserves signed rewards', () => {
   assert.equal(parseMadreelReply('签到失败，请重新登录', 'checkin').outcome, 'blocked');
