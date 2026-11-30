@@ -282,7 +282,7 @@
                       rel="noopener noreferrer"
                       :title="row.account.site.url"
                     >{{ row.account.site.name }}</a>
-                    <span class="account-sub" :title="row.account.site.url">{{ siteHostLabel(row.account.site.url) }}</span>
+                    <span class="account-sub" :title="row.account.site.url">{{ siteHostLabel(row.account.site.url) }}<span v-if="row.account.anyRouterMode" class="any-mode-badge">{{ row.account.anyRouterMode === 'checkin' ? '新版签到' : '登录访问' }}</span></span>
                   </span>
                 </div>
               </td>
@@ -394,7 +394,7 @@
           <span class="panel-modal-icon"><UserPlusGlyph /></span>
           <span class="panel-modal-titles">
             <strong>{{ accountModalTitle }}</strong>
-            <small>维护公益站、GLaDOS 与 dian115 账号</small>
+            <small>{{ isAnyRouterAccount ? 'Any Router · 签到与账号设置' : '维护公益站、GLaDOS 与 dian115 账号' }}</small>
           </span>
         </div>
       </template>
@@ -412,7 +412,7 @@
         />
       </div>
 
-      <n-form v-if="accountKind === 'public'" label-placement="top" class="account-form designed-form" autocomplete="off">
+      <n-form v-if="accountKind === 'public'" label-placement="top" class="account-form designed-form" :class="{ 'any-account-form': isAnyRouterAccount }" autocomplete="off">
         <div class="form-autofill-guard" aria-hidden="true">
           <input type="text" tabindex="-1" autocomplete="username" name="public-checkin-autofill-username" />
           <input type="password" tabindex="-1" autocomplete="new-password" name="public-checkin-autofill-password" />
@@ -438,10 +438,26 @@
           </div>
         </section>
 
+        <section v-if="isAnyRouterAccount" class="form-section any-checkin-panel">
+          <div class="any-section-heading"><h3 class="form-section-title"><ClockGlyph />签到方式</h3><span class="any-service-label">Any Router</span></div>
+          <div class="any-mode-options" role="radiogroup" aria-label="Any Router 签到方式">
+            <label class="any-mode-option" :class="{ 'is-selected': accountForm.anyRouterMode === 'checkin' }">
+              <input type="radio" name="any-router-mode" value="checkin" :checked="accountForm.anyRouterMode === 'checkin'" @change="setAnyRouterMode('checkin')" />
+              <span><strong>新版签到 <small>推荐</small></strong><span>使用访问令牌，每日领取签到奖励</span></span>
+            </label>
+            <label class="any-mode-option" :class="{ 'is-selected': accountForm.anyRouterMode === 'visit' }">
+              <input type="radio" name="any-router-mode" value="visit" :checked="accountForm.anyRouterMode === 'visit'" @change="setAnyRouterMode('visit')" />
+              <span><strong>旧版登录访问</strong><span>使用浏览器会话，奖励以站点发放为准</span></span>
+            </label>
+          </div>
+        </section>
+
         <section class="form-section">
-          <h3 class="form-section-title"><KeyGlyph />登录凭据</h3>
-          <n-form-item :label="editingAccount ? 'Key（留空则不修改）' : 'Key'">
+          <h3 class="form-section-title"><KeyGlyph />{{ anyNewCheckin ? '访问授权' : '登录凭据' }}</h3>
+          <n-form-item :label="anyNewCheckin ? '访问令牌' : editingAccount ? 'Key（留空则不修改）' : 'Key'">
+            <n-input v-if="anyNewCheckin" v-model:value="accountForm.key" type="password" show-password-on="click" :input-props="accountKeyInputProps" placeholder="粘贴以 nap_ 开头的访问令牌" />
             <n-input
+              v-else
               v-model:value="accountForm.key"
               type="textarea"
               :autosize="{ minRows: 4, maxRows: 8 }"
@@ -451,12 +467,16 @@
 或 {"username":"username","password":"password"}'
             />
             <template #feedback>
-              会自动识别 Cookie、Authorization、访问令牌和用户名/密码。Any Router 自动续期需包含 new_api_refresh Cookie，服务端加密保存。
+              <template v-if="anyNewCheckin">在 Any Router「安全与访问」创建令牌，开启钱包读取与编辑权限。令牌加密保存，留空可保留当前授权。</template>
+              <template v-else-if="isAnyRouterAccount">粘贴包含 new_api_refresh 的浏览器 Cookie，登录会话会自动续期并加密保存。</template>
+              <template v-else>会自动识别 Cookie、Authorization、访问令牌和用户名/密码，服务端加密保存。</template>
             </template>
           </n-form-item>
 
-          <n-form-item :label="editingAccount ? 'User ID / New-Api-User（修改 Key 时填写）' : 'User ID / New-Api-User'">
+          <n-form-item :label="anyNewCheckin ? '用户 ID' : editingAccount ? 'User ID / New-Api-User（修改 Key 时填写）' : 'User ID / New-Api-User'">
+            <n-input v-if="anyNewCheckin" v-model:value="accountForm.platformUserId" placeholder="个人资料页显示的用户 ID" :input-props="accountPlatformUserIdInputProps" />
             <SecretInput
+              v-else
               v-model:value="accountForm.platformUserId"
               placeholder="可从浏览器 Network 请求头 New-Api-User 中复制"
               :input-props="accountPlatformUserIdInputProps"
@@ -465,12 +485,19 @@
         </section>
 
         <section class="form-section">
-          <h3 class="form-section-title"><GearGlyph />账号选项</h3>
-          <div class="switch-row">
+          <h3 class="form-section-title"><GearGlyph />{{ isAnyRouterAccount ? '自动执行' : '账号选项' }}</h3>
+          <div v-if="isAnyRouterAccount" class="any-automation">
+            <div class="any-toggle-row"><div><strong id="any-auto-label">每天自动签到</strong><p>{{ anyScheduleDescription }}</p></div><n-switch v-model:value="accountForm.checkinEnabled" aria-labelledby="any-auto-label" /></div>
+            <div class="any-toggle-row"><div><strong id="any-proxy-label">通过本地代理连接</strong><p>直连可用时保持关闭</p></div><n-switch v-model:value="accountForm.useProxy" aria-labelledby="any-proxy-label" /></div>
+          </div>
+          <div v-else class="switch-row">
             <n-checkbox v-model:checked="accountForm.checkinEnabled">启用自动签到</n-checkbox>
             <n-checkbox v-model:checked="accountForm.useProxy">启用本地代理</n-checkbox>
           </div>
         </section>
+        <div v-if="anyCheckinFeedback" class="any-checkin-feedback" :class="{ 'is-error': !anyCheckinFeedback.success }" role="status" aria-live="polite">
+          <span class="any-feedback-icon"><InfoGlyph /></span><div><strong>{{ anyCheckinFeedback.title }}</strong><p>{{ anyCheckinFeedback.detail }}</p></div>
+        </div>
       </n-form>
 
       <n-form v-else-if="accountKind === 'glados'" label-placement="top" class="account-form designed-form glados-form" autocomplete="off">
@@ -558,7 +585,7 @@
             :disabled="accountKind === 'dian115' && dian115Saving"
             @click="accountKind === 'glados' ? testGladosConnection() : accountKind === 'dian115' ? testDian115Connection() : testFormConnection()"
           >
-            检测连接
+            {{ anyNewCheckin ? '检测新版签到' : '检测连接' }}
           </n-button>
           <div class="modal-footer-actions">
             <n-button :disabled="accountKind === 'dian115' && dian115Saving" @click="accountModalVisible = false">{{ accountKind === 'dian115' ? '关闭' : '取消' }}</n-button>
@@ -567,7 +594,7 @@
               :loading="accountKind === 'dian115' ? dian115Saving : accountSaving"
               @click="accountKind === 'glados' ? submitGladosAccount() : accountKind === 'dian115' ? submitDian115Account() : submitAccount()"
             >
-              保存
+              {{ anyNewCheckin && accountForm.checkinEnabled ? '保存并启用' : '保存' }}
             </n-button>
           </div>
         </div>
@@ -854,6 +881,7 @@ import {
   NRadio,
   NRadioGroup,
   NSelect,
+  NSwitch,
   NTag,
   NTimePicker,
   createDiscreteApi,
@@ -869,6 +897,7 @@ import { renderPublicCheckinAnnouncementContent } from '../utils/public-checkin-
 import { copyToClipboard } from '../utils/clipboard';
 import type {
   PublicCheckinAccount,
+  AnyRouterCheckinMode,
   PublicCheckinAnnouncement,
   PublicCheckinLog,
   PublicCheckinStatus,
@@ -987,7 +1016,7 @@ const accountPlatformUserIdInputProps = {
   inputmode: 'numeric',
   name: 'public-checkin-platform-user-id',
   spellcheck: false
-};
+} as const;
 
 const accountForm = reactive({
   siteName: '',
@@ -995,8 +1024,22 @@ const accountForm = reactive({
   key: '',
   platformUserId: '',
   checkinEnabled: true,
-  useProxy: true
+  useProxy: true,
+  anyRouterMode: 'checkin' as AnyRouterCheckinMode
 });
+
+const isAnyRouterAccount = computed(() => accountKind.value === 'public' && /\bany\s*router\b/i.test(`${accountForm.siteName} ${accountForm.siteUrl}`));
+const anyNewCheckin = computed(() => isAnyRouterAccount.value && accountForm.anyRouterMode === 'checkin');
+const anyCheckinFeedback = ref<{ success: boolean; title: string; detail: string } | null>(null);
+const anyScheduleDescription = computed(() => settings.scheduleMode === 'random'
+  ? `每天 ${settings.randomStartTime}–${settings.randomEndTime} 随机执行，已签到时自动跳过领取`
+  : `每天 ${settings.checkinTime} 执行，已签到时自动跳过领取`);
+watch(() => [accountForm.key, accountForm.siteUrl, accountForm.platformUserId, accountForm.useProxy, accountForm.anyRouterMode], () => { anyCheckinFeedback.value = null; });
+function setAnyRouterMode(mode: AnyRouterCheckinMode): void {
+  if (accountForm.anyRouterMode === mode) return;
+  accountForm.anyRouterMode = mode;
+  accountForm.key = '';
+}
 
 const accountGladosCookieInputProps = {
   autocomplete: 'new-password',
@@ -1384,6 +1427,8 @@ function resetAccountForm(): void {
   accountForm.platformUserId = '';
   accountForm.checkinEnabled = true;
   accountForm.useProxy = true;
+  accountForm.anyRouterMode = 'checkin';
+  anyCheckinFeedback.value = null;
 }
 
 function resetGladosForm(): void {
@@ -1916,6 +1961,7 @@ async function openEditModal(row: PublicCheckinAccount): Promise<void> {
   accountForm.siteUrl = row.site.url;
   accountForm.checkinEnabled = row.checkinEnabled;
   accountForm.useProxy = row.useProxy;
+  accountForm.anyRouterMode = row.anyRouterMode || 'visit';
   accountForm.key = '';
   accountForm.platformUserId = '';
   accountModalVisible.value = true;
@@ -1945,7 +1991,8 @@ async function submitAccount(): Promise<void> {
     const payload = buildPayload({
       ...accountForm,
       editing: Boolean(editingAccount.value),
-      currentCredentialType: editingAccount.value?.credentialType
+      currentCredentialType: editingAccount.value?.credentialType,
+      currentAnyRouterMode: editingAccount.value?.anyRouterMode
     });
     const ok = await saveAccount(payload, editingAccount.value?.id);
     if (ok) accountModalVisible.value = false;
@@ -1967,6 +2014,16 @@ async function testFormConnection(): Promise<void> {
       credential: payload.credential,
       useProxy: payload.useProxy
     });
+    if (anyNewCheckin.value) {
+      const info = result.checkinInfo;
+      anyCheckinFeedback.value = {
+        success: result.success,
+        title: result.success ? (info?.checkedInToday ? '连接有效 · 今日已签到' : '接口已启用 · 今日待签到') : '签到检测未通过',
+        detail: result.success
+          ? `当前余额 ${formatMoney(result.balance)}${info?.rewardToday != null ? `，今日签到奖励 ${formatMoney(info.rewardToday)}` : ''}。${info?.checkedInToday ? '自动任务会核对状态，避免重复领取。' : '保存并启用后将按执行计划自动领取。'}`
+          : result.errorMessage || '请检查访问令牌与权限'
+      };
+    }
     if (result.credential?.type === 'cookie') {
       accountForm.key = [
         `Cookie: ${result.credential.cookie || ''}`,
@@ -1978,6 +2035,7 @@ async function testFormConnection(): Promise<void> {
     );
   } catch (error) {
     message.error(error instanceof Error ? error.message : '检测失败');
+    if (anyNewCheckin.value) anyCheckinFeedback.value = { success: false, title: '签到检测未通过', detail: error instanceof Error ? error.message : '请检查配置' };
   } finally {
     connectionTesting.value = false;
   }
@@ -3459,6 +3517,81 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.any-account-form {
+  --any-accent: #2563eb;
+  --any-tint: #eff6ff;
+  --any-ink: #0f172a;
+  --any-muted: #475569;
+  --any-line: #dbe4ef;
+  gap: 14px;
+}
+
+.any-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.any-section-heading .form-section-title { margin: 0; }
+.any-account-form .form-section-title svg { color: var(--any-accent); }
+.any-service-label { color: var(--any-muted); font-size: 12px; }
+.any-mode-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.any-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 14px;
+  border: 1px solid var(--any-line);
+  border-radius: 10px;
+  cursor: pointer;
+  background: #fff;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.any-mode-option.is-selected { border-color: var(--any-accent); background: var(--any-tint); }
+.any-mode-option:focus-within { outline: 3px solid #93c5fd; outline-offset: 3px; }
+.any-mode-option input { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--any-accent); flex-shrink: 0; }
+.any-mode-option > span { display: flex; flex-direction: column; gap: 7px; }
+.any-mode-option strong { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--any-ink); font-size: 14px; }
+.any-mode-option strong small { padding: 2px 6px; border-radius: 4px; color: #1d4ed8; background: #dbeafe; font-size: 11px; font-weight: 500; }
+.any-mode-option > span > span { color: var(--any-muted); font-size: 12px; line-height: 1.65; }
+.any-automation { display: grid; gap: 14px; }
+.any-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.any-toggle-row + .any-toggle-row { padding-top: 14px; border-top: 1px solid var(--any-line); }
+.any-toggle-row strong { color: var(--any-ink); font-size: 14px; font-weight: 500; }
+.any-toggle-row p { margin: 4px 0 0; color: var(--any-muted); font-size: 12px; line-height: 1.65; }
+.any-toggle-row :deep(.n-switch) { flex-shrink: 0; }
+
+.any-checkin-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  background: #f0fdf4;
+  color: #166534;
+}
+.any-checkin-feedback.is-error { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+.any-feedback-icon { display: flex; flex-shrink: 0; margin-top: 2px; }
+.any-feedback-icon svg { width: 18px; height: 18px; }
+.any-checkin-feedback strong { font-size: 14px; font-weight: 600; }
+.any-checkin-feedback p { margin: 5px 0 0; font-size: 12px; line-height: 1.65; }
+.any-mode-badge { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 4px; color: #1d4ed8; background: #eff6ff; font-size: 11px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .any-mode-option { transition: none; }
+}
+
+@media (max-width: 640px) {
+  .any-mode-options { grid-template-columns: 1fr; }
+  .any-mode-option { padding: 13px 14px; }
+  .any-toggle-row { gap: 12px; }
 }
 
 .designed-form :deep(.n-form-item) {

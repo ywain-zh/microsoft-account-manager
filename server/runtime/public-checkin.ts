@@ -14,6 +14,14 @@ import type { PublicCheckinNotificationItem } from './notifications.ts';
 export type PublicCheckinPlatform = 'new-api' | 'one-api' | 'onehub' | 'anyrouter';
 type StoredPublicCheckinPlatform = Exclude<PublicCheckinPlatform, 'anyrouter'>;
 export type PublicCheckinCredentialType = 'password' | 'access_token' | 'cookie';
+export type AnyRouterCheckinMode = 'checkin' | 'visit';
+interface AnyRouterCheckinInfo {
+  enabled: boolean;
+  checkedInToday: boolean;
+  rewardToday: number | null;
+  minReward: number | null;
+  maxReward: number | null;
+}
 export type PublicCheckinAccountStatus = 'active' | 'disabled' | 'error';
 export type PublicCheckinStatus = 'success' | 'failed' | 'skipped';
 export type PublicCheckinTriggeredBy = 'scheduler' | 'manual';
@@ -30,6 +38,7 @@ export interface PublicCheckinSite {
 
 export interface PublicCheckinCredential {
   type: PublicCheckinCredentialType;
+  anyRouterMode?: AnyRouterCheckinMode;
   username?: string;
   password?: string;
   accessToken?: string;
@@ -42,6 +51,7 @@ export interface PublicCheckinAccount {
   siteId: number;
   label: string;
   credentialType: PublicCheckinCredentialType;
+  anyRouterMode?: AnyRouterCheckinMode;
   hasCredential: boolean;
   hasApiKey: boolean;
   balance: number | null;
@@ -142,6 +152,7 @@ interface BalanceResult {
   success: boolean;
   balance?: number;
   errorMessage?: string;
+  checkinInfo?: AnyRouterCheckinInfo;
 }
 
 interface PublicCheckinModelProbeItem {
@@ -514,12 +525,20 @@ function extractAccessTokenFromHeaders(value: string): string {
 }
 
 function normalizeCredentialInput(input: PublicCheckinCredential): PublicCheckinCredential {
+  if (input.anyRouterMode !== undefined && input.anyRouterMode !== 'checkin' && input.anyRouterMode !== 'visit') {
+    throw new HTTPException(400, { message: 'Any Router 签到方式不合法' });
+  }
+  if (input.anyRouterMode === 'checkin' && (input.type !== 'access_token' || !normalizeAccessToken(asString(input.accessToken)).startsWith('nap_'))) {
+    throw new HTTPException(400, { message: '新版签到请填写 Any Router 的 nap_ 访问令牌，并开启钱包读取与编辑权限' });
+  }
+  const mode = input.anyRouterMode ? { anyRouterMode: input.anyRouterMode } : {};
   if (input.type === 'password') {
     if (!asString(input.username).trim() || !asString(input.password).trim()) {
       throw new HTTPException(400, { message: '密码模式需要用户名和密码' });
     }
     return {
       type: 'password',
+      ...mode,
       username: asString(input.username).trim(),
       password: asString(input.password)
     };
@@ -532,6 +551,7 @@ function normalizeCredentialInput(input: PublicCheckinCredential): PublicCheckin
     }
     return {
       type: 'access_token',
+      ...mode,
       accessToken,
       platformUserId: input.platformUserId
     };
@@ -546,6 +566,7 @@ function normalizeCredentialInput(input: PublicCheckinCredential): PublicCheckin
   const accessToken = normalizeAccessToken(asString(input.accessToken)) || extractAccessTokenFromHeaders(rawCookie);
   return {
     type: 'cookie',
+    ...mode,
     cookie: normalizeCookieHeader(rawCookie),
     ...(accessToken ? { accessToken } : {}),
     platformUserId
@@ -556,6 +577,7 @@ function parseCredential(value: unknown, type: PublicCheckinCredentialType): Pub
   const input = asRecord(value);
   return normalizeCredentialInput({
     type,
+    anyRouterMode: input.anyRouterMode as AnyRouterCheckinMode | undefined,
     username: asString(input.username),
     password: asString(input.password),
     accessToken: asString(input.accessToken),
@@ -1030,11 +1052,17 @@ function toSafeAccount(
   announcementUnreadCount = 0
 ): PublicCheckinAccount {
   const health = resolveHealth(account);
+  let anyRouterMode: AnyRouterCheckinMode | undefined;
+  if (isAnyRouterSite(`${site.name} ${site.url}`)) {
+    try { anyRouterMode = decryptAccountCredential(account).anyRouterMode || 'visit'; }
+    catch { anyRouterMode = 'visit'; }
+  }
   return {
     id: Number(account.id),
     siteId: Number(account.site_id),
     label: account.label,
     credentialType: account.credential_type,
+    ...(anyRouterMode ? { anyRouterMode } : {}),
     hasCredential: Boolean(account.credential_data),
     hasApiKey: Boolean(account.api_key_data),
     balance: account.balance == null ? null : Number(account.balance),
@@ -1613,6 +1641,7 @@ class PublicCheckinAdapter {
       method: init.method || 'GET',
       headers,
       body,
+      signal: init.signal,
       dispatcher: this.useProxy ? getProxyDispatcher(this.proxyUrl) : undefined
     };
     return toRawResponse(await fetch(url, requestInit));
@@ -1686,6 +1715,7 @@ class PublicCheckinAdapter {
 
 class AnyRouterAdapter extends PublicCheckinAdapter {
   override async checkin(credential: PublicCheckinCredential): Promise<CheckinResult> {
+    if (credential.anyRouterMode === 'checkin') return this.runNewCheckin(credential);
     if (credential.type === 'access_token' && credential.accessToken?.startsWith('nap_')) {
       return { success: false, errorMessage: 'nap_ 访问令牌已验证可查询余额；每日访问赠额请使用浏览器登录会话的 new_api_refresh Cookie' };
     }
@@ -1697,6 +1727,77 @@ class AnyRouterAdapter extends PublicCheckinAdapter {
       inferRewardFromBalance: false,
       rewardNote: '已完成登录访问；本次未确认新增额度，赠额以站点实际发放为准'
     };
+  }
+
+  async inspectCheckin(credential: PublicCheckinCredential): Promise<AnyRouterCheckinInfo> {
+    const payload = await this.fetchJson<Record<string, unknown>>('/api/user/checkin', {
+      headers: this.buildAuthHeaders(credential), signal: AbortSignal.timeout(25_000)
+    });
+    if (payload.success !== true) throw new Error(this.checkinError(this.responseMessage(payload)));
+    const data = asRecord(payload.data);
+    const stats = asRecord(data.stats);
+    if (data.enabled === false) return { enabled: false, checkedInToday: false, rewardToday: null, minReward: null, maxReward: null };
+    if (typeof data.enabled !== 'boolean' || typeof stats.checked_in_today !== 'boolean') {
+      throw new Error('签到状态响应不完整，请稍后重新检测');
+    }
+    const localDate = formatZonedLocalDate(unixNow(), 'Asia/Shanghai');
+    const today = (Array.isArray(stats.records) ? stats.records : []).map(asRecord).find(row => row.checkin_date === localDate);
+    return {
+      enabled: data.enabled,
+      checkedInToday: stats.checked_in_today,
+      rewardToday: stats.checked_in_today ? this.quotaReward(today?.quota_awarded) : null,
+      minReward: this.quotaReward(data.min_quota),
+      maxReward: this.quotaReward(data.max_quota)
+    };
+  }
+
+  private quotaReward(value: unknown): number | null {
+    const quota = parseFiniteNumber(value);
+    return quota !== undefined && quota >= 0 ? quota / 500000 : null;
+  }
+
+  private checkinError(message: string): string {
+    if (/scope|permission|forbidden|wallet:|权限/i.test(message)) {
+      return `${message || '令牌权限不足'}；请在 Any Router 开启访问令牌的钱包读取与编辑权限`;
+    }
+    return message || '新版签到失败';
+  }
+
+  private alreadyCheckedIn(info?: AnyRouterCheckinInfo): CheckinResult {
+    const rewardNote = info?.rewardToday != null ? `今日已签到，站点记录奖励 $${info.rewardToday.toFixed(2)}` : '今日已签到';
+    return { success: true, reward: null, inferRewardFromBalance: false, rewardNote };
+  }
+
+  private async runNewCheckin(credential: PublicCheckinCredential): Promise<CheckinResult> {
+    let before: AnyRouterCheckinInfo;
+    try {
+      before = await this.inspectCheckin(credential);
+    } catch (error) {
+      return { success: false, errorMessage: this.checkinError(error instanceof Error ? error.message : '') };
+    }
+    if (!before.enabled) return { success: false, errorMessage: 'Any Router 尚未开启新版签到，请稍后重新检测' };
+    if (before.checkedInToday) return this.alreadyCheckedIn(before);
+    try {
+      const payload = await this.fetchJson<Record<string, unknown>>('/api/user/checkin', {
+        method: 'POST', body: '{}', headers: this.buildAuthHeaders(credential), signal: AbortSignal.timeout(30_000)
+      });
+      const message = this.responseMessage(payload);
+      if (this.isAlreadyCheckedIn(message)) return this.alreadyCheckedIn();
+      if (payload.success !== true) return { success: false, errorMessage: this.checkinError(message) };
+      return {
+        success: true,
+        reward: this.quotaReward(asRecord(payload.data).quota_awarded),
+        inferRewardFromBalance: false,
+        rewardNote: '新版签到成功'
+      };
+    } catch (error) {
+      // A timed-out POST may have succeeded. Reconcile with a read; never resend it here.
+      try {
+        const after = await this.inspectCheckin(credential);
+        if (after.checkedInToday) return this.alreadyCheckedIn(after);
+      } catch { /* Preserve the original request failure. */ }
+      return { success: false, errorMessage: this.checkinError(error instanceof Error ? error.message : '') };
+    }
   }
 
   override async getBalance(credential: PublicCheckinCredential): Promise<BalanceResult> {
@@ -3054,6 +3155,14 @@ async function testAccountConnection(db: D1Database, body: unknown): Promise<Bal
 
   const previousCredential = JSON.stringify(credential);
   const result = await adapter.getBalance(credential);
+  if (result.success && adapter instanceof AnyRouterAdapter && credential.anyRouterMode === 'checkin') {
+    try {
+      result.checkinInfo = await adapter.inspectCheckin(credential);
+      if (!result.checkinInfo.enabled) return { ...result, success: false, errorMessage: 'Any Router 尚未开启新版签到' };
+    } catch (error) {
+      return { success: false, errorMessage: error instanceof Error ? error.message : '签到检测失败' };
+    }
+  }
   if (result.success) return {
     ...result,
     ...(JSON.stringify(credential) !== previousCredential ? { credential } : {})

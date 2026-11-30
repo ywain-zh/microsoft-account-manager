@@ -159,6 +159,15 @@ export interface CloudMailPublicShareInboxResponse {
 
 export type PublicCheckinPlatform = 'new-api' | 'one-api' | 'onehub' | 'anyrouter';
 export type PublicCheckinCredentialType = 'password' | 'access_token' | 'cookie';
+export type AnyRouterCheckinMode = 'checkin' | 'visit';
+
+export interface AnyRouterCheckinInfo {
+  enabled: boolean;
+  checkedInToday: boolean;
+  rewardToday: number | null;
+  minReward: number | null;
+  maxReward: number | null;
+}
 export type PublicCheckinAccountStatus = 'active' | 'disabled' | 'error';
 export type PublicCheckinStatus = 'success' | 'failed' | 'skipped';
 export type PublicCheckinTriggeredBy = 'scheduler' | 'manual';
@@ -175,6 +184,7 @@ export interface PublicCheckinSite {
 
 export interface PublicCheckinCredential {
   type: PublicCheckinCredentialType;
+  anyRouterMode?: AnyRouterCheckinMode;
   username?: string;
   password?: string;
   accessToken?: string;
@@ -187,6 +197,7 @@ export interface PublicCheckinAccount {
   siteId: number;
   label: string;
   credentialType: PublicCheckinCredentialType;
+  anyRouterMode?: AnyRouterCheckinMode;
   hasCredential: boolean;
   hasApiKey: boolean;
   balance: number | null;
@@ -270,6 +281,7 @@ export interface PublicCheckinBalanceResult {
   balance?: number;
   errorMessage?: string;
   credential?: PublicCheckinCredential;
+  checkinInfo?: AnyRouterCheckinInfo;
 }
 
 export interface PublicCheckinRunResult {

@@ -9,6 +9,7 @@ import type {
   PublicCheckinBatchResult,
   PublicCheckinCredential,
   PublicCheckinCredentialType,
+  AnyRouterCheckinMode,
   PublicCheckinLogResponse,
   PublicCheckinRunResult,
   PublicCheckinSettings,
@@ -153,6 +154,8 @@ function buildPayload(input: {
   useProxy: boolean;
   editing: boolean;
   currentCredentialType?: PublicCheckinCredentialType;
+  anyRouterMode?: AnyRouterCheckinMode;
+  currentAnyRouterMode?: AnyRouterCheckinMode;
 }): PublicCheckinAccountPayload {
   const siteName = input.siteName.trim();
   const siteUrl = input.siteUrl.trim();
@@ -164,6 +167,17 @@ function buildPayload(input: {
   const parsed = shouldParseCredential
     ? parseCredentialKey(key, input.platformUserId.trim() ? Number(input.platformUserId.trim()) : undefined)
     : null;
+  if (/\bany\s*router\b/i.test(`${siteName} ${siteUrl}`) && input.anyRouterMode) {
+    if (!parsed && input.currentAnyRouterMode && input.anyRouterMode !== input.currentAnyRouterMode) {
+      throw new Error('切换签到方式时，请填写对应的登录凭据');
+    }
+    if (parsed) {
+      if (input.anyRouterMode === 'checkin' && (parsed.credentialType !== 'access_token' || !parsed.credential.accessToken?.startsWith('nap_'))) {
+        throw new Error('新版签到请填写以 nap_ 开头的访问令牌');
+      }
+      parsed.credential.anyRouterMode = input.anyRouterMode;
+    }
+  }
 
   return {
     site: {
