@@ -39,6 +39,8 @@ export interface PublicCheckinNotificationItem {
     errorMessage?: string | null;
     balanceBefore?: number | null;
     balanceAfter?: number | null;
+    balanceErrorMessage?: string | null;
+    inferRewardFromBalance?: boolean;
     /** Explicit opt-out from scheduler retries for side-effectful operations. */
     retryable?: boolean;
     /** Unix seconds; honor Telegram/provider cooldowns across scheduled attempts. */
@@ -505,6 +507,7 @@ function formatOptionalAmount(value: unknown, options: { signed?: boolean } = {}
 function inferPublicCheckinNotificationIncrement(item: PublicCheckinNotificationItem): number | null {
   const reward = item.result?.reward;
   if (typeof reward === 'number' && Number.isFinite(reward)) return reward;
+  if (item.result?.inferRewardFromBalance === false) return null;
 
   const before = item.result?.balanceBefore;
   const after = item.result?.balanceAfter;
@@ -522,11 +525,13 @@ function inferPublicCheckinNotificationIncrement(item: PublicCheckinNotification
 }
 
 function formatPublicCheckinSuccessDetailLine(item: PublicCheckinNotificationItem, index: number): string {
-  const total = formatOptionalAmount(item.result?.balanceAfter);
+  const balanceError = item.result?.balanceErrorMessage;
+  const total = balanceError ? '余额未获取' : formatOptionalAmount(item.result?.balanceAfter);
   const increment = formatOptionalAmount(inferPublicCheckinNotificationIncrement(item), { signed: true });
   const wheel = item.result?.wheel;
   const extra = wheel ? `；转盘消耗 ${formatOptionalAmount(wheel.cost)}，奖励 ${formatOptionalAmount(wheel.reward)}，净变化 ${formatOptionalAmount(wheel.net, { signed: true })}` : '';
-  return `${index + 1}. ${escapedNotificationLabel(item)}：总额度 ${total}，${wheel ? '签到新增' : '今日新增'} ${increment}${extra}`;
+  const balanceNote = balanceError ? `；余额查询失败：${escapeTelegramHtml(truncateLine(balanceError))}` : '';
+  return `${index + 1}. ${escapedNotificationLabel(item)}：总额度 ${total}，${wheel ? '签到新增' : '今日新增'} ${increment}${extra}${balanceNote}`;
 }
 
 function appendExpandableSuccessDetails(lines: string[], successItems: PublicCheckinNotificationItem[]): void {

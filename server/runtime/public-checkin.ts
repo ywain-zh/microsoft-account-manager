@@ -10,6 +10,7 @@ import { PersistentCheckinScheduler, readCheckinSchedulerStatus, type ScheduleSu
 import { schedulerAccountDependencies } from './checkin-scheduler-accounts.ts';
 import { withCheckinAccountLock } from './checkin-lock.ts';
 import type { PublicCheckinNotificationItem } from './notifications.ts';
+import { anyRouterRequestQueue } from './anyrouter-request-queue.ts';
 
 export type PublicCheckinPlatform = 'new-api' | 'one-api' | 'onehub' | 'anyrouter';
 type StoredPublicCheckinPlatform = Exclude<PublicCheckinPlatform, 'anyrouter'>;
@@ -146,6 +147,7 @@ interface CheckinResult {
   errorMessage?: string | null;
   balanceBefore?: number | null;
   balanceAfter?: number | null;
+  balanceErrorMessage?: string | null;
 }
 
 interface BalanceResult {
@@ -1620,7 +1622,7 @@ class PublicCheckinAdapter {
 
   }
 
-  private async requestText(requestPath: string, init: RequestInit): Promise<RawResponse> {
+  protected async requestText(requestPath: string, init: RequestInit): Promise<RawResponse> {
     const headers: Record<string, string> = {
       Accept: 'application/json, text/plain, */*',
       'Accept-Encoding': 'identity',
@@ -1714,8 +1716,22 @@ class PublicCheckinAdapter {
 }
 
 class AnyRouterAdapter extends PublicCheckinAdapter {
+  protected override requestText(requestPath: string, init: RequestInit): Promise<RawResponse> {
+    return anyRouterRequestQueue.run(this.siteUrl, () => {
+      // Start the timeout only after the queue and cooldown have completed.
+      const timeout = AbortSignal.timeout(30_000);
+      const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+      return super.requestText(requestPath, { ...init, signal });
+    });
+  }
+
   override async checkin(credential: PublicCheckinCredential): Promise<CheckinResult> {
-    if (credential.anyRouterMode === 'checkin') return this.runNewCheckin(credential);
+    if (credential.anyRouterMode === 'checkin') {
+      if (credential.type !== 'access_token' || !credential.accessToken?.startsWith('nap_')) {
+        return { success: false, errorMessage: '新版签到请使用 nap_ 访问令牌，并开启钱包读取与编辑权限' };
+      }
+      return this.runNewCheckin(credential);
+    }
     if (credential.type === 'access_token' && credential.accessToken?.startsWith('nap_')) {
       return { success: false, errorMessage: 'nap_ 访问令牌已验证可查询余额；每日访问赠额请使用浏览器登录会话的 new_api_refresh Cookie' };
     }
@@ -1731,7 +1747,7 @@ class AnyRouterAdapter extends PublicCheckinAdapter {
 
   async inspectCheckin(credential: PublicCheckinCredential): Promise<AnyRouterCheckinInfo> {
     const payload = await this.fetchJson<Record<string, unknown>>('/api/user/checkin', {
-      headers: this.buildAuthHeaders(credential), signal: AbortSignal.timeout(25_000)
+      headers: this.buildAuthHeaders(credential)
     });
     if (payload.success !== true) throw new Error(this.checkinError(this.responseMessage(payload)));
     const data = asRecord(payload.data);
@@ -1757,7 +1773,7 @@ class AnyRouterAdapter extends PublicCheckinAdapter {
   }
 
   private checkinError(message: string): string {
-    if (/scope|permission|forbidden|wallet:|权限/i.test(message)) {
+    if (/scope|permission|forbidden|HTTP 403|wallet:|权限/i.test(message)) {
       return `${message || '令牌权限不足'}；请在 Any Router 开启访问令牌的钱包读取与编辑权限`;
     }
     return message || '新版签到失败';
@@ -1779,7 +1795,7 @@ class AnyRouterAdapter extends PublicCheckinAdapter {
     if (before.checkedInToday) return this.alreadyCheckedIn(before);
     try {
       const payload = await this.fetchJson<Record<string, unknown>>('/api/user/checkin', {
-        method: 'POST', body: '{}', headers: this.buildAuthHeaders(credential), signal: AbortSignal.timeout(30_000)
+        method: 'POST', body: '{}', headers: this.buildAuthHeaders(credential)
       });
       const message = this.responseMessage(payload);
       if (this.isAlreadyCheckedIn(message)) return this.alreadyCheckedIn();
@@ -1801,6 +1817,19 @@ class AnyRouterAdapter extends PublicCheckinAdapter {
   }
 
   override async getBalance(credential: PublicCheckinCredential): Promise<BalanceResult> {
+    if (credential.anyRouterMode === 'checkin') {
+      if (credential.type !== 'access_token' || !credential.accessToken?.startsWith('nap_')) {
+        return { success: false, errorMessage: '新版余额查询请使用 nap_ 访问令牌，并开启钱包读取与编辑权限' };
+      }
+      const result = await super.getBalance(credential);
+      if (!result.success) {
+        const message = result.errorMessage || '余额查询失败';
+        return { ...result, errorMessage: this.isAuthError(message)
+          ? 'Any Router 新版访问令牌已失效，请更新 nap_ 令牌并开启钱包读取与编辑权限'
+          : this.checkinError(message) };
+      }
+      return result;
+    }
     let refreshed = false;
     try {
       const canRefresh = credential.type === 'cookie' && /(?:^|;\s*)new_api_refresh=[^;\s]+/i.test(credential.cookie || '');
@@ -2922,6 +2951,7 @@ async function refreshBalanceForAccount(
     baselineMode?: 'none' | 'capture' | 'recover';
     timezone?: string;
     localDate?: string;
+    preserveCheckinSuccess?: boolean;
   } = {}
 ): Promise<BalanceResult> {
   let resolved: Awaited<ReturnType<typeof resolveCredential>>;
@@ -2929,7 +2959,7 @@ async function refreshBalanceForAccount(
     resolved = await resolveCredential(db, accountId);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : '余额刷新失败';
-    await setAccountError(db, accountId, errorMessage, 'error');
+    await setAccountError(db, accountId, errorMessage, options.preserveCheckinSuccess ? 'active' : 'error');
     return { success: false, errorMessage };
   }
 
@@ -2964,8 +2994,26 @@ async function refreshBalanceForAccount(
     return result;
   }
 
-  await setAccountError(db, accountId, result.errorMessage || '余额刷新失败', 'error');
+  await setAccountError(db, accountId, result.errorMessage || '余额刷新失败', options.preserveCheckinSuccess ? 'active' : 'error');
   return result;
+}
+
+// Scheduler reconciliation reuses a successful log without signing in again.
+export async function refreshAnyRouterSchedulerBalance(db: D1Database, accountId: number): Promise<Partial<CheckinResult>> {
+  const row = await getAccountWithSite(db, accountId);
+  if (!row || inferPublicCheckinPlatform({ name: row.site.name, url: row.site.url, platform: row.site.platform }) !== 'anyrouter') return {};
+  try {
+    const credential = decryptAccountCredential(row.account);
+    if (credential.anyRouterMode !== 'checkin') return {};
+    const balance = await refreshBalanceForAccount(db, accountId, { preserveCheckinSuccess: true });
+    return {
+      inferRewardFromBalance: false,
+      balanceAfter: balance.success ? balance.balance ?? null : null,
+      ...(balance.success ? {} : { balanceErrorMessage: balance.errorMessage || '余额查询失败' })
+    };
+  } catch (error) {
+    return { inferRewardFromBalance: false, balanceAfter: null, balanceErrorMessage: error instanceof Error ? error.message : '余额查询失败' };
+  }
 }
 
 async function refreshBalanceAll(db: D1Database): Promise<Array<{ accountId: number; success: boolean; balance?: number; errorMessage?: string }>> {
@@ -3037,18 +3085,23 @@ export async function executeCheckin(db: D1Database, accountId: number, triggere
   let reward = result.reward ?? null;
   const balanceBefore = row.account.balance == null ? null : Number(row.account.balance);
   let balanceAfter: number | null = null;
+  let balanceErrorMessage: string | null = null;
 
   if (result.success) {
     await setAccountError(db, accountId, null, 'active');
     try {
-      const balanceResult = await refreshBalanceForAccount(db, accountId);
+      const balanceResult = await refreshBalanceForAccount(db, accountId, { preserveCheckinSuccess: true });
       if (balanceResult.success && typeof balanceResult.balance === 'number' && Number.isFinite(balanceResult.balance)) {
         balanceAfter = balanceResult.balance;
+      } else {
+        balanceErrorMessage = balanceResult.errorMessage || '余额查询失败';
       }
       if (reward == null && balanceResult.success && result.inferRewardFromBalance !== false) {
         reward = inferPublicCheckinRewardFromBalanceDelta(balanceBefore, balanceResult.balance);
       }
-    } catch {}
+    } catch (error) {
+      balanceErrorMessage = error instanceof Error ? error.message : '余额查询失败';
+    }
     await insertCheckinLog(db, {
       accountId,
       triggeredBy,
@@ -3070,7 +3123,7 @@ export async function executeCheckin(db: D1Database, accountId: number, triggere
   }
 
   return result.success
-    ? buildCheckinResultForNotification(result, status, reward, balanceBefore, balanceAfter)
+    ? buildCheckinResultForNotification({ ...result, ...(balanceErrorMessage ? { balanceErrorMessage } : {}) }, status, reward, balanceBefore, balanceAfter)
     : buildCheckinResultForNotification(result, status, reward);
 }
 

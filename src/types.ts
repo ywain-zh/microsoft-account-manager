@@ -292,6 +292,8 @@ export interface PublicCheckinRunResult {
   errorMessage?: string | null;
   balanceBefore?: number | null;
   balanceAfter?: number | null;
+  balanceErrorMessage?: string | null;
+  inferRewardFromBalance?: boolean;
 }
 
 export interface PublicCheckinAccountCredentialResponse {

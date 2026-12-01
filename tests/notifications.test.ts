@@ -246,6 +246,15 @@ test('renders a GLaDOS run in the shared summary with its real points increment'
   assert.match(message, /GLaDOS A：总额度 44\.00，今日新增 \+3\.00/);
 });
 
+test('Any Router reward is never inferred from balance and missing balances explain the failure', () => {
+  const message = notificationTestHooks.buildPublicCheckinSummaryMessage([
+    { accountId: 3, siteName: 'Any Router', result: { success: true, status: 'success', reward: null, inferRewardFromBalance: false, balanceBefore: 100, balanceAfter: 125 } },
+    { accountId: 4, siteName: 'Any Router 2', result: { success: true, status: 'success', reward: 25, inferRewardFromBalance: false, balanceAfter: null, balanceErrorMessage: 'HTTP 403: wallet:read <denied>' } }
+  ]);
+  assert.match(message, /Any Router：总额度 125\.00，今日新增 -/);
+  assert.match(message, /Any Router 2：总额度 余额未获取，今日新增 \+25\.00；余额查询失败：HTTP 403: wallet:read &lt;denied&gt;/);
+});
+
 test('builds collapsed public checkin success details with balances and HTML escaping', () => {
   const message = notificationTestHooks.buildPublicCheckinSummaryMessage([
     {

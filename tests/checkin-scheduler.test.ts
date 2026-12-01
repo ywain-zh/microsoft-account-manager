@@ -9,7 +9,7 @@ import { PersistentCheckinScheduler, readCheckinSchedulerStatus, scheduleTimesta
 import { withCheckinAccountLock } from '../server/runtime/checkin-lock.ts';
 import { SQLiteD1Database } from '../server/runtime/sqlite-d1.ts';
 import { runMigrations } from '../server/runtime/migrate.ts';
-import { registerPublicCheckinRoutes } from '../server/runtime/public-checkin.ts';
+import { registerPublicCheckinRoutes, publicCheckinTestHooks } from '../server/runtime/public-checkin.ts';
 import { schedulerAccountDependencies } from '../server/runtime/checkin-scheduler-accounts.ts';
 import { buildPublicCheckinSummaryMessage, type PublicCheckinNotificationItem } from '../server/runtime/notifications.ts';
 
@@ -393,6 +393,51 @@ test('production account inspection respects type, date, manual success and disa
   assert.equal((await deps.inspect(account('dian115'), '2026-10-21', 'Asia/Shanghai')).enabled, false);
   f.db.raw.exec("UPDATE public_checkin_accounts SET status = 'disabled'");
   assert.equal((await deps.inspect(account('public'), '2026-10-21', 'Asia/Shanghai')).enabled, false);
+});
+
+test('manual Any Router success refreshes token balance once and notification retries reuse it', async (t) => {
+  const f = await fixture(t);
+  process.env.PUBLIC_CHECKIN_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const credential = publicCheckinTestHooks.encryptCredential(JSON.stringify({ type: 'access_token', accessToken: 'nap_test', anyRouterMode: 'checkin' }));
+  f.db.raw.exec("INSERT INTO public_checkin_sites (id, name, url, platform) VALUES (1, 'Any Router', 'https://anyrouter.top', 'new-api')");
+  f.db.raw.prepare("INSERT INTO public_checkin_accounts (id, site_id, label, credential_type, credential_data, balance) VALUES (1, 1, 'Any Router', 'access_token', ?, 100)").run(credential);
+  f.db.raw.prepare("INSERT INTO public_checkin_logs (account_id, triggered_by, status, reward, reward_note, executed_at) VALUES (1, 'manual', 'success', 25, '新版签到成功', ?)").run(stamp('09:00:00'));
+  let balanceCalls = 0;
+  publicCheckinTestHooks.setAdapterOverride(() => ({
+    getBalance: async (auth: { accessToken?: string }) => {
+      assert.equal(auth.accessToken, 'nap_test');
+      balanceCalls += 1;
+      return { success: true, balance: 125 };
+    },
+    checkin: async () => { throw new Error('Must not repeat a manual checkin'); }
+  } as ReturnType<typeof publicCheckinTestHooks.createAdapter>));
+  t.after(() => publicCheckinTestHooks.setAdapterOverride(null));
+  const deps = schedulerAccountDependencies(f.db);
+  let time = stamp('09:00:00');
+  let notifyCalls = 0;
+  const scheduler = new PersistentCheckinScheduler(f.db, {
+    ...deps,
+    getSettings: async () => ({ ...DEFAULT_CHECKIN_POLICY, scheduleMode: 'fixed', checkinTime: '10:00', timezone: 'Asia/Shanghai' }),
+    now: () => time,
+    random: () => 0,
+    betweenAccounts: async () => {},
+    notify: async (items) => {
+      assert.equal(items[0].result?.balanceAfter, 125);
+      assert.equal(items[0].result?.reward, 25);
+      if (++notifyCalls === 1) throw new Error('simulated notification failure');
+      assert.match(buildPublicCheckinSummaryMessage(items), /Any Router：总额度 125\.00，今日新增 \+25\.00/);
+    }
+  });
+  t.after(() => scheduler.stop());
+  await scheduler.tick();
+  time = stamp('10:00:00');
+  await scheduler.tick();
+  assert.equal(balanceCalls, 1);
+  assert.equal(f.db.raw.prepare('SELECT COUNT(*) FROM public_checkin_logs').pluck().get(), 1);
+  time = stamp('10:05:00');
+  await scheduler.tick();
+  assert.equal(notifyCalls, 2);
+  assert.equal(balanceCalls, 1);
 });
 
 test('timezone conversion handles Shanghai and DST transitions', () => {

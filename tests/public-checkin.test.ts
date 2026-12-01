@@ -8,6 +8,7 @@ import {
   registerPublicCheckinRoutes,
   publicCheckinTestHooks
 } from '../server/runtime/public-checkin.ts';
+import { AnyRouterRequestQueue } from '../server/runtime/anyrouter-request-queue.ts';
 
 process.env.PUBLIC_CHECKIN_ENCRYPTION_KEY =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -1828,6 +1829,142 @@ test('Any Router requires a browser session for daily visits with a nap token', 
   const result = await adapter.checkin({ type: 'access_token', accessToken: 'nap_test' });
   assert.equal(result.success, false);
   assert.match(result.errorMessage || '', /浏览器.*会话/);
+});
+
+test('Any Router serializes concurrent requests and waits five seconds after failures too', async () => {
+  let time = 0;
+  const started: number[] = [];
+  const queue = new AnyRouterRequestQueue({ now: () => time, wait: async (ms) => { time += ms; } });
+  const results = await Promise.allSettled([
+    queue.run('https://anyrouter.top', async () => { started.push(time); time += 2000; return 1; }),
+    queue.run('https://anyrouter.top/api/user/checkin', async () => { started.push(time); time += 1000; throw new Error('HTTP 429'); }),
+    queue.run('https://anyrouter.top', async () => { started.push(time); return 3; })
+  ]);
+  assert.deepEqual(started, [0, 7000, 13000]);
+  assert.deepEqual(results.map((result) => result.status), ['fulfilled', 'rejected', 'fulfilled']);
+});
+
+test('Any Router queue does not block a different site while one request is in flight', async () => {
+  const queue = new AnyRouterRequestQueue();
+  let finish!: () => void;
+  const first = queue.run('https://anyrouter.top', () => new Promise<void>((resolve) => { finish = resolve; }));
+  await Promise.resolve();
+  assert.equal(await queue.run('https://other.example.test', async () => 42), 42);
+  finish();
+  await first;
+});
+
+test('Any Router adapter instances share the request cooldown', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const first = publicCheckinTestHooks.createAdapter('anyrouter', 'https://queue.example.test', {});
+  const second = publicCheckinTestHooks.createAdapter('anyrouter', 'https://queue.example.test', {});
+  const basePrototype = Object.getPrototypeOf(Object.getPrototypeOf(first));
+  const started: number[] = [];
+  t.mock.method(basePrototype, 'requestText', async (_path: string, init: RequestInit) => {
+    assert.equal(init.signal?.aborted, false);
+    started.push(Date.now());
+    return { ok: true, status: 200, statusText: 'OK', headers: new Map([['content-type', 'application/json']]), setCookieHeaders: [], text: JSON.stringify({ success: true, data: { quota: 500000 } }) };
+  });
+  const auth = { type: 'access_token' as const, accessToken: 'nap_test', anyRouterMode: 'checkin' as const };
+  assert.equal((await first.getBalance(auth)).balance, 1);
+  const pending = second.getBalance(auth);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(4999);
+  await Promise.resolve();
+  assert.equal(started.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal((await pending).balance, 1);
+  assert.equal(started[1] - started[0], 5000);
+});
+
+test('new Any Router checkin uses only token endpoints and keeps zero balance', async () => {
+  const { db } = await createPublicCheckinDb();
+  const { siteId, accountId } = await seedPublicCheckinAccount(db);
+  db.sites.find((site) => site.id === siteId)!.url = 'https://anyrouter.top';
+  db.accounts.find((account) => account.id === accountId)!.credential_data = publicCheckinTestHooks.encryptCredential(JSON.stringify({ type: 'access_token', accessToken: 'nap_test', anyRouterMode: 'checkin' }));
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const calls: string[] = [];
+  (adapter as unknown as { fetchJson: (path: string, init: RequestInit) => Promise<unknown> }).fetchJson = async (path, init) => {
+    calls.push(`${init.method || 'GET'} ${path}`);
+    assert.equal((init.headers as Record<string, string>).Authorization, 'Bearer nap_test');
+    assert.equal((init.headers as Record<string, string>).Cookie, undefined);
+    if (path === '/api/user/self') return { success: true, data: { quota: 0 } };
+    if (init.method === 'POST') return { success: true, data: { quota_awarded: 12500000 } };
+    return { success: true, data: { enabled: true, stats: { checked_in_today: false } } };
+  };
+  publicCheckinTestHooks.setAdapterOverride(() => adapter);
+  try {
+    const result = await executeCheckin(db, accountId, 'manual');
+    assert.equal(result.status, 'success');
+    assert.equal(result.reward, 25);
+    assert.equal(result.balanceAfter, 0);
+    assert.equal(db.accounts.find((account) => account.id === accountId)!.balance, 0);
+    assert.deepEqual(calls, ['GET /api/user/checkin', 'POST /api/user/checkin', 'GET /api/user/self']);
+  } finally { publicCheckinTestHooks.setAdapterOverride(null); }
+});
+
+test('new Any Router already-checked-in status never posts or duplicates reward', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const today = publicCheckinTestHooks.formatZonedLocalDate(Math.floor(Date.now() / 1000), 'Asia/Shanghai');
+  let calls = 0;
+  (adapter as unknown as { fetchJson: (path: string, init: RequestInit) => Promise<unknown> }).fetchJson = async (path, init) => {
+    assert.equal(path, '/api/user/checkin');
+    assert.equal(init.method, undefined);
+    calls += 1;
+    return { success: true, data: { enabled: true, stats: { checked_in_today: true, records: [{ checkin_date: today, quota_awarded: 12500000 }] } } };
+  };
+  const result = await adapter.checkin({ type: 'access_token', accessToken: 'nap_test', anyRouterMode: 'checkin' });
+  assert.equal(result.success, true);
+  assert.equal(result.reward, null);
+  assert.equal(result.inferRewardFromBalance, false);
+  assert.match(result.rewardNote || '', /25\.00/);
+  assert.equal(calls, 1);
+});
+
+test('new Any Router token auth failure never refreshes a browser session', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  (adapter as unknown as { fetchJson: (path: string) => Promise<unknown> }).fetchJson = async (path) => {
+    assert.equal(path, '/api/user/self');
+    throw new Error('HTTP 401: Unauthorized');
+  };
+  const result = await adapter.getBalance({ type: 'access_token', accessToken: 'nap_test', anyRouterMode: 'checkin', cookie: 'new_api_refresh=stale' });
+  assert.equal(result.success, false);
+  assert.match(result.errorMessage || '', /新版访问令牌已失效/);
+  assert.doesNotMatch(result.errorMessage || '', /Cookie/);
+});
+
+test('new Any Router reconciles a failed POST without sending a second POST', async () => {
+  const adapter = publicCheckinTestHooks.createAdapter('anyrouter', 'https://anyrouter.top', {});
+  const calls: string[] = [];
+  (adapter as unknown as { fetchJson: (path: string, init: RequestInit) => Promise<unknown> }).fetchJson = async (path, init) => {
+    calls.push(`${init.method || 'GET'} ${path}`);
+    if (init.method === 'POST') throw new Error('Request timed out');
+    return { success: true, data: { enabled: true, stats: { checked_in_today: calls.length > 1 } } };
+  };
+  const result = await adapter.checkin({ type: 'access_token', accessToken: 'nap_test', anyRouterMode: 'checkin' });
+  assert.equal(result.success, true);
+  assert.equal(result.reward, null);
+  assert.equal(result.inferRewardFromBalance, false);
+  assert.deepEqual(calls, ['GET /api/user/checkin', 'POST /api/user/checkin', 'GET /api/user/checkin']);
+});
+
+test('confirmed checkin survives a failed balance refresh without showing stale balance', async () => {
+  const { db } = await createPublicCheckinDb();
+  const { accountId } = await seedPublicCheckinAccount(db);
+  db.accounts.find((account) => account.id === accountId)!.balance = 100;
+  publicCheckinTestHooks.setAdapterOverride(() => ({
+    checkin: async () => ({ success: true, reward: 25, inferRewardFromBalance: false }),
+    getBalance: async () => ({ success: false, errorMessage: 'HTTP 403: wallet:read denied' })
+  } as ReturnType<typeof publicCheckinTestHooks.createAdapter>));
+  try {
+    const result = await executeCheckin(db, accountId, 'manual');
+    assert.equal(result.status, 'success');
+    assert.equal(result.reward, 25);
+    assert.equal(result.balanceAfter, null);
+    assert.match(result.balanceErrorMessage || '', /wallet:read/);
+    assert.equal(db.accounts.find((account) => account.id === accountId)!.status, 'active');
+    assert.equal(db.logs[0].status, 'success');
+  } finally { publicCheckinTestHooks.setAdapterOverride(null); }
 });
 
 test('saves rotated browser credentials after an account balance refresh', async () => {

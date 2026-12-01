@@ -1,4 +1,4 @@
-import { executeCheckin } from './public-checkin.ts';
+import { executeCheckin, refreshAnyRouterSchedulerBalance } from './public-checkin.ts';
 import { executeGladosCheckin } from './glados-checkin.ts';
 import { executeDian115DailyTasks } from './dian115-checkin.ts';
 import { wheelDay } from './dian115-wheel.ts';
@@ -44,6 +44,9 @@ export function schedulerAccountDependencies(db: D1Database): Pick<SchedulerDepe
           if (!wheel?.result?.success || wheel.state !== 'confirmed') return { enabled: true };
           return { enabled: true, success: { success: true, status: 'success', reward: success.reward, rewardNote: success.reward_note || '今日已签到', wheel: wheel.result, balanceAfter: wheel.result.points } };
         }
+      }
+      if (success && account.provider === 'public') {
+        return { enabled: true, success: { success: true, status: 'success', reward: success.reward, rewardNote: success.reward_note || '今日已签到', ...await refreshAnyRouterSchedulerBalance(db, account.accountId) } };
       }
       return { enabled: true, success: success ? { success: true, status: 'success', reward: success.reward, rewardNote: success.reward_note || '今日已签到' } : undefined };
     },
